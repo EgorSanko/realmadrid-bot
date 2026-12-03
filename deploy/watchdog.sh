@@ -5,7 +5,8 @@
 # контейнер не healthy → docker compose restart collector и запись в /var/log/rm-v2-watchdog.log.
 # Только что запущенный контейнер (health=starting, моложе GRACE) не трогаем.
 #
-# Уведомление в Telegram — выключено (WATCHDOG_TG=0): бот пользователям ничего не рассылает.
+# Уведомления в Telegram — только админам из ADMIN_IDS, пользователям бот ничего не рассылает.
+# Источники (FotMob, ESPN) молчат дольше часа — сообщение (SOURCES_TG=1, по умолчанию).
 # WATCHDOG_TG=1 — сообщение о перезапуске только админам из ADMIN_IDS (.env, нужен и BOT_TOKEN),
 # не чаще раза в час, только через SOCKS-туннель (api.telegram.org из России напрямую не открывается).
 #
@@ -61,6 +62,57 @@ elif [ "$hb_age" -gt "$MAX_AGE" ]; then
 fi
 if [ "$health" != "healthy" ]; then
   reason="${reason:+$reason; }контейнер $health"
+fi
+
+# --- источники данных (FotMob, ESPN) ---
+# Источник не отвечает дольше SRC_MAX_AGE (1 ч) → сообщение админам, по каждому не чаще раза в 6 ч.
+# Пришёл в норму после сообщения → короткое «восстановился».
+API_URL="${API_URL:-http://127.0.0.1:8010}"
+SRC_WATCH="${SRC_WATCH:-fotmob espn}"
+SRC_MAX_AGE="${SRC_MAX_AGE:-3600}"
+SRC_EVERY="${SRC_EVERY:-21600}"
+SOURCES_TG="${SOURCES_TG:-1}"
+
+tg_send() {   # $1 — текст; админы из .env, через SOCKS-туннель
+  local token admins id sent=0
+  token="$(grep -E '^BOT_TOKEN=' "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d "\"' \r")"
+  admins="$(grep -E '^ADMIN_IDS=' "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d "\"' \r" | tr ',;' '  ')"
+  [ -n "$token" ] && [ -n "$admins" ] || { log "telegram: нет BOT_TOKEN или ADMIN_IDS"; return 1; }
+  for id in $admins; do
+    case "$id" in (*[!0-9-]*|'') continue ;; esac
+    if printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$token" |
+        curl -sS -m 20 -o /dev/null -w '%{http_code}' -K - --proxy "$TG_PROXY" \
+          --data-urlencode "chat_id=$id" --data-urlencode "text=$1" | grep -q '^200$'; then
+      sent=$(( sent + 1 ))
+    fi
+  done
+  log "telegram: «$(printf '%s' "$1" | cut -c1-60)…» — отправлено $sent"
+}
+
+if [ "$SOURCES_TG" = "1" ] && src_json="$(curl -s -m 10 "$API_URL/api/health/sources" 2>/dev/null)" && [ -n "$src_json" ]; then
+  for src in $SRC_WATCH; do
+    age="$(printf '%s' "$src_json" | python3 -c '
+import sys, json
+d = json.load(sys.stdin); s = d.get("sources", d)
+items = s if isinstance(s, list) else list(s.values())
+for x in items:
+    if isinstance(x, dict) and x.get("name") == sys.argv[1]:
+        a = x.get("last_ok_age_s")
+        # ни одного удачного запроса с запуска, но запросы были — считаем «давно»
+        print(int(a) if a is not None else (999999 if x.get("requests") else -1))
+' "$src" 2>/dev/null)"
+    [ -n "$age" ] && [ "$age" -ge 0 ] || continue
+    flag="$STATE_DIR/src-$src.down"
+    if [ "$age" -gt "$SRC_MAX_AGE" ]; then
+      last="$(cat "$flag" 2>/dev/null | tr -cd '0-9')"
+      if [ -z "$last" ] || [ $(( NOW - last )) -ge "$SRC_EVERY" ]; then
+        if [ "$age" -ge 999999 ]; then how="с запуска сборщика"; else how="$(( age / 60 )) мин"; fi
+        tg_send "Мадридиста: источник $src не отвечает ($how). Матчи и игроки могут не обновляться." && echo "$NOW" >"$flag"
+      fi
+    elif [ -f "$flag" ]; then
+      tg_send "Мадридиста: источник $src снова работает." ; rm -f "$flag"
+    fi
+  done
 fi
 
 [ -z "$reason" ] && exit 0

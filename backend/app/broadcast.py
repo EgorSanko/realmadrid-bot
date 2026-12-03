@@ -286,6 +286,7 @@ async def send_job(job: dict, bot, upload: Uploader, conn_factory=predictions_db
             await asyncio.sleep(pause)
         job.update(status="done" if job["sent"] or not to else "failed", finished_at=_now())
         save_job(job)
+        video.unlink(missing_ok=True)   # у Telegram ролик уже есть (file_id), копия на диске не нужна
         log.info("рассылка %s: готово — отправлено %d из %d, заблокировали %d, ошибок %d",
                  job["id"], job["sent"], job["total"], job["blocked"], job["failed"])
         return job
