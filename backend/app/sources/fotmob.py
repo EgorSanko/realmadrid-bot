@@ -19,8 +19,77 @@ API = "https://www.fotmob.com/api"
 LTC_URL = "http://data.fotmob.com/webcl/ltc/gsm/{id}_{lang}.json.gz"
 
 
+# С 01.12.2026 FotMob отвечает 401 (x-mas-rejected: missing) без подписанного заголовка
+# x-mas. Подпись считает их фронт (_app-*.js): base64(JSON {body, signature}),
+# body = {url: путь с query, code: время в мс, foo: версия сборки, buildTime},
+# signature = MD5(JSON(body) + секрет) в верхнем регистре. foo/buildTime/секрет меняются
+# с их релизами, поэтому при отказе подписи перечитываем их со страницы fotmob.com.
+_XMAS = {"foo": "production:9b6849a4c9fa5ef19091f4105717770b5bf48748",
+         "build": "1796312866257",
+         "secret": "446ec1996a129d75e5b7d5377d0ef13c00a40488431f14a5e2d6640272c3f65d",
+         "skew_ms": 0, "refreshed": 0.0}
+
+
+def _xmas(path_qs: str) -> str:
+    import base64, hashlib, time as _t
+    body = {"url": path_qs, "code": int(_t.time() * 1000) + _XMAS["skew_ms"],
+            "foo": _XMAS["foo"], "buildTime": _XMAS["build"]}
+    js = json.dumps(body, separators=(",", ":"), ensure_ascii=False)
+    sig = hashlib.md5((js + _XMAS["secret"]).encode()).hexdigest().upper()
+    raw = json.dumps({"body": body, "signature": sig}, separators=(",", ":"), ensure_ascii=False)
+    return base64.b64encode(raw.encode()).decode()
+
+
+async def _refresh_xmas(client) -> bool:
+    """Перечитать foo/buildTime/секрет из текущей сборки fotmob.com (не чаще раза в 30 минут)."""
+    import time as _t
+    if _t.time() - _XMAS["refreshed"] < 1800:
+        return False
+    _XMAS["refreshed"] = _t.time()
+    try:
+        page = (await client.get("https://www.fotmob.com/", headers={"Accept": "text/html"})).text
+        m = re.search(r'/_next/static/chunks/pages/_app-[\w-]+\.js', page)
+        if not m:
+            return False
+        js = (await client.get("https://www.fotmob.com" + m.group(0), headers={"Accept": "*/*"})).text
+        foo = re.search(r'foo:"(production:[0-9a-f]+)",buildTime:"(\d+)"', js)
+        sec = re.search(r'JSON\.stringify\(\w\)\}([0-9a-f]{40,})`', js)
+        if not (foo and sec):
+            return False
+        _XMAS.update(foo=foo.group(1), build=foo.group(2), secret=sec.group(1))
+        return True
+    except Exception:
+        return False
+
+
 class FotMob(HttpxSource):
     name = "fotmob"
+
+    async def _fetch(self, url, params):
+        from urllib.parse import urlencode, urlsplit
+        full = url + ("?" + urlencode(params) if params else "")
+        sp = urlsplit(full)
+        path_qs = sp.path + ("?" + sp.query if sp.query else "")
+        for attempt in range(2):
+            r = await self.client.get(full, headers={"x-mas": _xmas(path_qs)})
+            if r.status_code == 401 and attempt == 0:
+                why = r.headers.get("x-mas-rejected", "")
+                if why == "code-expired":
+                    # часы сервера разошлись с FotMob — подстраиваемся по их Date
+                    from email.utils import parsedate_to_datetime
+                    import time as _t
+                    try:
+                        _XMAS["skew_ms"] = int(parsedate_to_datetime(r.headers["date"]).timestamp() * 1000 - _t.time() * 1000)
+                        continue
+                    except Exception:
+                        pass
+                elif why and await _refresh_xmas(self.client):
+                    continue
+            break
+        if r.status_code == 404:
+            raise NotFound(f"404 {url}")
+        r.raise_for_status()
+        return r.json()
 
     async def team(self, team_id: int = config.TEAM_ID) -> dict:
         return await self.get(f"{BASE}/teams", {"id": team_id}, kind="team")
