@@ -39,6 +39,43 @@ function devImages(): Plugin {
   };
 }
 
+/**
+ * Приложение стартует цепочкой: index.html → маленький входной чанк (язык, Telegram) → import('./boot')
+ * (React, роутер, главный экран, ~100 kB gzip) и его CSS. О boot браузер узнаёт, только выполнив входной чанк, —
+ * лишний круг по сети на холодном старте. Подсказываем сразу в index.html: modulepreload чанка boot
+ * со всеми его статическими зависимостями и preload его стилей — качаются параллельно с входным чанком.
+ */
+function preloadBoot(): Plugin {
+  return {
+    name: 'preload-boot',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler(html, ctx) {
+        const chunks = Object.values(ctx.bundle ?? {}).flatMap((c) => (c.type === 'chunk' ? [c] : []));
+        const boot = chunks.find((c) => c.facadeModuleId?.split(path.sep).join('/').endsWith('/src/boot.tsx'));
+        if (!boot) return html;
+        const js = new Set<string>();
+        const css = new Set<string>();
+        const walk = (name: string) => {
+          const c = chunks.find((x) => x.fileName === name);
+          if (!c || js.has(name)) return;
+          js.add(name);
+          (c as { viteMetadata?: { importedCss?: Set<string> } }).viteMetadata?.importedCss?.forEach((f) => css.add(f));
+          c.imports.forEach(walk);
+        };
+        walk(boot.fileName);
+        // что уже подключено самим Vite (входной чанк и его зависимости) — не дублируем
+        const fresh = (f: string) => !html.includes(`/${f}"`);
+        return [
+          ...[...js].filter(fresh).map((f) => ({ tag: 'link', attrs: { rel: 'modulepreload', crossorigin: true, href: `/${f}` }, injectTo: 'head' as const })),
+          ...[...css].filter(fresh).map((f) => ({ tag: 'link', attrs: { rel: 'preload', as: 'style', crossorigin: true, href: `/${f}` }, injectTo: 'head' as const })),
+        ];
+      },
+    },
+  };
+}
+
 // 127.0.0.1:1 — заведомо недоступно: картинки честно не грузятся
 const proxy = {
   '/api': 'http://127.0.0.1:8000',
@@ -47,7 +84,7 @@ const proxy = {
 
 // Домен нигде не зашит: клиент ходит только по относительным путям /api и /img.
 export default defineConfig({
-  plugins: [react(), devImages()],
+  plugins: [react(), devImages(), preloadBoot()],
   build: {
     target: 'es2020',
     assetsInlineLimit: 0, // шрифты — отдельными файлами в /assets, не base64
