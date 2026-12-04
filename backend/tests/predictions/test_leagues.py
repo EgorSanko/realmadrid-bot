@@ -130,7 +130,8 @@ def test_league_header_people_and_next(client, provider, clock):
     h = r.json()
     assert h["name"] == "Бомжи" and h["members"] == 3 and h["is_owner"] is True
     assert h["next_match"] == {"id": "1", "kickoff_utc": "2026-10-18T19:00:00Z", "home": {"id": "8633", "name": "Реал Мадрид"},
-                               "away": {"id": "8302", "name": "Севилья"}, "rm_side": "home"}
+                               "away": {"id": "8302", "name": "Севилья"}, "rm_side": "home",
+                               "time_tbd": False, "date_tbd": False}
     assert [(p["name"], p["is_me"], p["is_owner"], p["predicted_next"]) for p in h["people"]] == [
         ("Егор", True, True, False), ("artur", False, False, True), ("Вика П.", False, False, False)]
     assert h["predicted_next_count"] == 1

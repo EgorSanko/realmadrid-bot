@@ -162,6 +162,9 @@ class SnapshotProvider:
         return {
             "id": str(mid),
             "kickoff_utc": kickoff,
+            # время/дата не назначены (флаги календаря) — клиент пишет «время уточняется»
+            "time_tbd": bool((f or {}).get("time_tbd")) and status == "scheduled",
+            "date_tbd": bool((f or {}).get("date_tbd")) and status == "scheduled",
             "home": {"id": home.get("id"), "name": home.get("name") or ""},
             "away": {"id": away.get("id"), "name": away.get("name") or ""},
             "rm_is_home": rm_home,

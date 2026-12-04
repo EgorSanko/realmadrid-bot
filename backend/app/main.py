@@ -133,9 +133,20 @@ def _match_overlay(conn, f: dict) -> tuple[dict, dict | None]:
     return f, {"venue": m.get("venue"), "source": snap["source"], "updated_at": _iso(snap["fetched_at"])}
 
 
+def _tbd(f: dict | None) -> dict:
+    """Время/дата матча ещё не назначены (флаги календаря): kickoff тогда — заглушка источника.
+    Снимки календаря, собранные до появления флагов, полей не имеют — считаем «назначено»."""
+    return {"time_tbd": bool((f or {}).get("time_tbd")), "date_tbd": bool((f or {}).get("date_tbd"))}
+
+
+def _fixture_of(conn, match_id) -> dict | None:
+    fx = store.get(conn, "fixtures")
+    return next((f for f in (fx["data"] if fx else []) if str(f.get("id")) == str(match_id)), None)
+
+
 def _brief(f: dict, extra: dict | None) -> dict:
     return {
-        "id": f["id"], "kickoff": f["kickoff"], "tournament": f["tournament"],
+        "id": f["id"], "kickoff": f["kickoff"], **_tbd(f), "tournament": f["tournament"],
         "home": f["home"], "away": f["away"], "status": f["status"], "is_home": f.get("is_home"),
         "result": f.get("result"), "venue": (extra or {}).get("venue"),
     }
@@ -317,7 +328,9 @@ def match(match_id: str, lang: str | None = None) -> JSONResponse:
             m.pop("finished_seen_at", None)
             extras = _match_extras(conn, match_id, m, i18n.lang(lang))
             avail = list(m.get("available") or []) + [k for k, v in extras.items() if v]
-            return _resp({**m, **extras, **meta, "available": avail},
+            # «время уточняется» — признак календаря, в снимке матча его нет; начавшемуся матчу он не нужен
+            tbd = _tbd(_fixture_of(conn, match_id) if m["status"]["state"] == "scheduled" else None)
+            return _resp({**m, **tbd, **extras, **meta, "available": avail},
                          5 if live else (60 if m["status"]["finished"] else 30))
         # матча нет в снимках: если он есть в календаре — отдаём заголовок и просим сборщика подтянуть
         fx = store.get(conn, "fixtures")
@@ -325,7 +338,7 @@ def match(match_id: str, lang: str | None = None) -> JSONResponse:
         if not f:
             return _resp({"error": "not_found", "detail": "матча нет ни в снимках, ни в календаре"}, 30, 404)
         store.ask(conn, match_id)
-        body = {**f, "events": [], "lineups": None, "stats": None, "shots": [], "momentum": [], "potm": None,
+        body = {**f, **_tbd(f), "events": [], "lineups": None, "stats": None, "shots": [], "momentum": [], "potm": None,
                 "highlights": None, "h2h": None, "form": None, "venue": None, "weather": None, "referee_info": None,
                 "zones": None, "insights": None, "round": None, "poll": None, "commentary": None,
                 "available": [], "pending": True,

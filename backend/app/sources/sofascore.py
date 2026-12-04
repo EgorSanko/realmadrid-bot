@@ -326,6 +326,7 @@ def normalize_fixtures(raw_events: list[dict], ctx: dict | None = None, now: flo
             "id": int(fm) if fm else f"sofascore:{ev.get('id')}",
             "ids": {"fotmob": int(fm) if fm else None, "sofascore": ev.get("id"), "espn": None, "livescore": None},
             "kickoff": iso_utc(ev.get("startTimestamp")),
+            "time_tbd": False, "date_tbd": False,    # у Sofascore признака «время не назначено» нет
             "tournament": {"id": lid, "name": config.LEAGUES[lid]["name"],
                            "round": str((ev.get("roundInfo") or {}).get("round") or "") or None,
                            "logo": img_league(lid)},

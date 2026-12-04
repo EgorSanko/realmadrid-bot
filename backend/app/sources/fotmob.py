@@ -678,6 +678,10 @@ def _fixture(f: dict) -> dict:
         "id": f.get("id"),
         "ids": {"fotmob": f.get("id"), "sofascore": None, "espn": None, "livescore": None},
         "kickoff": iso_utc(st.get("utcTime")),
+        # время/дата ещё не назначены: kickoff — заглушка источника (00:00 UTC или предварительный день),
+        # клиент показывает «время уточняется», бот о таком матче не напоминает
+        "time_tbd": bool(st.get("matchTimeTbd")) and not started,
+        "date_tbd": bool(st.get("matchDateTbd")) and not started,
         "tournament": {"id": lid, "name": (f.get("tournament") or {}).get("name"),
                        "round": (f.get("tournament") or {}).get("stage") or None, "logo": img_league(lid)},
         "home": {"id": home.get("id"), "name": home.get("name"), "score": hs, "logo": img_team(home.get("id"))},

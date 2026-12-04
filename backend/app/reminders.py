@@ -77,6 +77,9 @@ def due(fixtures: list, now: float) -> Optional[dict]:
         if (not isinstance(f.get("id"), int) or ko is None or st.get("live") or st.get("finished")
                 or st.get("state") not in (None, "scheduled")):
             continue
+        # время или дата не назначены — kickoff у источника заглушка (00:00 UTC): напомнили бы среди ночи
+        if f.get("time_tbd") or f.get("date_tbd"):
+            continue
         if ko - LEAD <= now <= ko - LATEST:
             return f
     return None

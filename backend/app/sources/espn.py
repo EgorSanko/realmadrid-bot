@@ -219,6 +219,10 @@ def normalize_fixtures(schedules: dict[str, list[dict]], ctx: dict | None = None
                 comp = (ev.get("competitions") or [{}])[0]
                 st = _status(comp.get("status") or ev.get("status") or {})
                 started = st["state"] not in ("scheduled", "postponed", "cancelled")
+                # время не назначено: ESPN пишет в статусе «TBD» (и timeValid=false), date — заглушка
+                raw_st = comp.get("status") or ev.get("status") or {}
+                tbd = not started and (comp.get("timeValid") is False
+                                       or str((raw_st.get("type") or {}).get("detail") or "").strip().upper() == "TBD")
                 sides = {}
                 for c in comp.get("competitors") or []:
                     t = c.get("team") or {}
@@ -234,6 +238,7 @@ def normalize_fixtures(schedules: dict[str, list[dict]], ctx: dict | None = None
                     "ids": {"fotmob": int(fm_match) if fm_match else None, "sofascore": None,
                             "espn": ev.get("id"), "livescore": None, "espn_league": slug},
                     "kickoff": iso_utc(comp.get("date") or ev.get("date")),
+                    "time_tbd": tbd, "date_tbd": False,
                     "tournament": {"id": lid, "name": config.LEAGUES[lid]["name"], "round": None,
                                    "logo": img_league(lid)},
                     "home": {k: h.get(k) for k in ("id", "name", "score", "logo")},

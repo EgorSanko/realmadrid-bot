@@ -326,6 +326,8 @@ class PredictionService:
         tour = m.get("tournament") or None
         return {
             "id": n["id"], "kickoff_utc": iso_short(n["kickoff"]),
+            # время/дата не назначены: kickoff_utc и closes_at — заглушка источника, правила приёма те же
+            "time_tbd": bool(m.get("time_tbd")), "date_tbd": bool(m.get("date_tbd")),
             "home": {"id": n["home_id"], "name": n["home_name"]},
             "away": {"id": n["away_id"], "name": n["away_name"]},
             "rm_side": "home" if n["rm_is_home"] else "away",
@@ -802,6 +804,7 @@ class PredictionService:
             n = self._norm(m)
             if self.accepting(n["status"], n["kickoff"]):
                 return {"id": n["id"], "kickoff_utc": iso_short(n["kickoff"]),
+                        "time_tbd": bool(m.get("time_tbd")), "date_tbd": bool(m.get("date_tbd")),
                         "home": {"id": n["home_id"], "name": n["home_name"]},
                         "away": {"id": n["away_id"], "name": n["away_name"]},
                         "rm_side": "home" if n["rm_is_home"] else "away"}
