@@ -391,7 +391,8 @@ class Collector:
         for aid in store.peek_article_demand(self.conn, 5):
             if len(done) >= per_tick or not self._article_budget(now):
                 break
-            store.drop_article_demand(self.conn, aid)
+            if not store.drop_article_demand(self.conn, aid):
+                continue  # заявку уже забрала другая задача
             if self._article_state(aid, now) != "due":
                 continue
             index = index if index is not None else self._news_index()
@@ -908,7 +909,8 @@ class Collector:
         for pid in store.peek_player_demand(self.conn, 10):
             if len(done) >= per_tick or not self._player_budget(now):
                 return done
-            store.drop_player_demand(self.conn, pid)
+            if not store.drop_player_demand(self.conn, pid):
+                continue  # заявку уже забрала другая задача (такт и _demand_loop смотрят одну очередь)
             snap = store.get(self.conn, f"player:{pid}")
             if snap and now - snap["fetched_at"] < self.player_ttl(pid, snap["data"]):
                 continue  # уже свежий (успели подтянуть по другой заявке)
@@ -1325,16 +1327,22 @@ class Collector:
         return taken
 
     async def _demand_loop(self, stop: asyncio.Event):
-        """Своя задача, а не шаг такта: команда/новости/видео идут до десятков секунд — заявка их не ждёт."""
+        """Своя задача, а не шаг такта: команда/новости/видео идут до десятков секунд — заявка их не ждёт.
+        Сюда же заявки на карточку игрока и текст новости: человек тоже ждёт (лимиты в минуту — прежние,
+        плановое обновление состава остаётся в такте)."""
         while not stop.is_set():
-            try:
-                await self.tick_demand(time.time())
-            except Exception:
-                log.exception("demand: ошибка (продолжаю)")
+            for step in (self.tick_demand, self._demand_players, self.tick_articles):
+                try:
+                    await step(time.time())
+                except Exception:
+                    log.exception("demand: ошибка в %s (продолжаю)", step.__name__)
             try:
                 await asyncio.wait_for(stop.wait(), timeout=DEMAND_POLL)
             except asyncio.TimeoutError:
                 pass
+
+    async def _demand_players(self, now: float) -> list[str]:
+        return await self.tick_players(now, squad=False)
 
     def live_due(self, fid: str, now: float) -> bool:
         """Пора ли обновить матч в окне. Срок от редкого «idle»-обновления (до 30 мин) лайв не ждёт:
@@ -1417,7 +1425,7 @@ class Collector:
                 # факты, тур, голоса, трансляция — фоновой задачей: медленный эндпоинт не задерживает лайв
                 if self._extra_task is None or self._extra_task.done():
                     self._extra_task = asyncio.create_task(self._extras_bg(now, win))
-                # заранее собрать все сыгранные матчи сезона и 3 ближайших — открываются мгновенно
+                # заранее собрать все матчи сезона, сыгранные и предстоящие, — открываются мгновенно
                 if not win:
                     await self.tick_backfill(now)
                 # карточки игроков: заявки — всегда, плановое обновление состава — вне окна матча

@@ -167,8 +167,9 @@ def peek_player_demand(conn, limit: int = 1) -> list[str]:
     return [r[0] for r in conn.execute("SELECT player_id FROM player_demand ORDER BY asked_at LIMIT ?", (limit,))]
 
 
-def drop_player_demand(conn, player_id) -> None:
-    conn.execute("DELETE FROM player_demand WHERE player_id=?", (str(player_id),))
+def drop_player_demand(conn, player_id) -> bool:
+    """True — заявка была и снята нами; False — её уже забрала другая задача сборщика."""
+    return conn.execute("DELETE FROM player_demand WHERE player_id=?", (str(player_id),)).rowcount > 0
 
 
 def ask_article(conn, aid: str) -> bool:
@@ -184,5 +185,5 @@ def peek_article_demand(conn, limit: int = 1) -> list[str]:
     return [r[0] for r in conn.execute("SELECT aid FROM article_demand ORDER BY asked_at LIMIT ?", (limit,))]
 
 
-def drop_article_demand(conn, aid: str) -> None:
-    conn.execute("DELETE FROM article_demand WHERE aid=?", (aid,))
+def drop_article_demand(conn, aid: str) -> bool:
+    return conn.execute("DELETE FROM article_demand WHERE aid=?", (aid,)).rowcount > 0

@@ -120,3 +120,51 @@ def test_live_does_not_wait_for_idle_due(c):
     assert not col.live_due("5868098", 1000.0)
     assert col.live_due("5868098", 1000.0 + config.LIVE_INTERVAL)
     assert col.live_due("777", 1000.0)                            # ещё не обновляли
+
+
+def test_demand_loop_serves_player_and_article_requests(c, monkeypatch):
+    """Заявки на игрока и текст новости — в той же задаче: такт (здесь висит на команде) их не держит."""
+    col, conn, _, _ = c
+    monkeypatch.setattr(collector_mod, "DEMAND_POLL", 0.01)
+    seen = {"players": 0, "articles": 0}
+
+    async def players(now, squad=True, per_tick=2):
+        assert squad is False                      # плановое обновление состава — только в такте
+        seen["players"] += 1
+        return []
+
+    async def articles(now, per_tick=2):
+        seen["articles"] += 1
+        return []
+
+    async def scenario():
+        stop = asyncio.Event()
+
+        async def slow_team():
+            await asyncio.sleep(30)
+
+        col.refresh_team = slow_team
+        col.tick_players = players
+        col.tick_articles = articles
+        task = asyncio.create_task(col.run(stop))
+        await asyncio.sleep(0.2)
+        stop.set()
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+    asyncio.run(scenario())
+    assert seen["players"] >= 2 and seen["articles"] >= 2
+
+
+def test_demand_taken_by_another_task_is_not_fetched_twice(c):
+    """Такт и задача заявок смотрят одну очередь: снятая заявка второй раз не обслуживается."""
+    _, conn, _, _ = c
+    store.ask_player(conn, "325916")
+    assert store.drop_player_demand(conn, "325916") is True
+    assert store.drop_player_demand(conn, "325916") is False
+    store.ask_article(conn, "abc")
+    assert store.drop_article_demand(conn, "abc") is True
+    assert store.drop_article_demand(conn, "abc") is False
