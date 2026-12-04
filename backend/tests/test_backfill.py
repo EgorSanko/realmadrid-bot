@@ -1,4 +1,4 @@
-"""Сборщик заранее собирает снимки всех сыгранных матчей сезона и 3 ближайших — открываются мгновенно."""
+"""Сборщик заранее собирает снимки всех матчей сезона (сыгранных и предстоящих) — открываются мгновенно."""
 import asyncio
 
 import pytest
@@ -30,12 +30,73 @@ def c(tmp_db):
     conn.close()
 
 
-def test_backfill_ids_finished_first_then_three_upcoming(c):
+def test_backfill_ids_three_upcoming_then_finished_then_rest(c):
+    """Все предстоящие, а не только 3: кубковый матч из жеребьёвки не должен открываться пустым."""
     col, _, fx, _ = c
     done = [str(f["id"]) for f in fx if f["status"]["finished"]][::-1]
     upcoming = [str(f["id"]) for f in fx if not f["status"]["finished"]
-                and f["status"]["state"] not in ("cancelled", "postponed")][:3]
-    assert col.backfill_ids(0) == done + upcoming
+                and f["status"]["state"] not in ("cancelled", "postponed")]
+    assert len(upcoming) > 3
+    assert col.backfill_ids(0) == upcoming[:3] + done + upcoming[3:]
+
+
+def test_demand_fetches_missing_match_and_skips_known(c):
+    col, conn, _, fetched = c
+    store.put(conn, "match:111", "fotmob", {"id": 111})
+    store.ask(conn, "111")
+    store.ask(conn, "5868098")
+    assert sorted(asyncio.run(col.tick_demand(1000.0))) == ["111", "5868098"]
+    assert fetched == ["5868098"]                       # снимок уже есть — источник не трогаем
+    assert asyncio.run(col.tick_demand(1001.0)) == []   # очередь пуста
+
+
+def test_demand_failed_is_not_retried_every_poll(c):
+    """Источники лежат, клиент переспрашивает раз в секунду — не чаще одного похода в DEMAND_RETRY секунд."""
+    col, conn, _, _ = c
+    calls = []
+
+    async def failing(fid, live=False):
+        calls.append(fid)
+        return None
+
+    col.refresh_match = failing
+    for i in range(5):
+        store.ask(conn, "5868098")
+        asyncio.run(col.tick_demand(1000.0 + i))
+    assert calls == ["5868098"]
+    store.ask(conn, "5868098")
+    asyncio.run(col.tick_demand(1000.0 + collector_mod.DEMAND_RETRY + 1))
+    assert calls == ["5868098", "5868098"]
+
+
+def test_demand_loop_does_not_wait_for_the_tick(c, monkeypatch):
+    """Заявка обслуживается своей задачей: долгий шаг такта (здесь — «вечная» команда) её не держит."""
+    col, conn, _, fetched = c
+    monkeypatch.setattr(collector_mod, "DEMAND_POLL", 0.01)
+
+    async def scenario():
+        stop = asyncio.Event()
+
+        async def slow_team():
+            await asyncio.sleep(30)
+
+        col.refresh_team = slow_team
+        task = asyncio.create_task(col.run(stop))
+        await asyncio.sleep(0.05)                       # такт уже висит в refresh_team
+        store.ask(conn, "5868098")
+        for _ in range(100):
+            if fetched:
+                break
+            await asyncio.sleep(0.01)
+        stop.set()
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+    asyncio.run(scenario())
+    assert fetched == ["5868098"]
 
 
 def test_backfill_one_per_tick_and_stops_when_done(c, monkeypatch):

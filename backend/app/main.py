@@ -330,7 +330,8 @@ def match(match_id: str, lang: str | None = None) -> JSONResponse:
                 "zones": None, "insights": None, "round": None, "poll": None, "commentary": None,
                 "available": [], "pending": True,
                 **_meta(fx, STALE_AFTER["fixtures"])}
-        return _resp(body, 5)
+        # no-store: клиент переспрашивает раз в секунду, пока сборщик тянет матч, — кэш браузера вернул бы «pending»
+        return _resp(body, 0)
     finally:
         conn.close()
 

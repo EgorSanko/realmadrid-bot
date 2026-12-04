@@ -43,6 +43,8 @@ from .sources import article, espn, fotmob, livescore, media, sofascore
 from .sources.base import NotFound, SourceError
 
 BACKFILL_EVERY = 4.0  # секунд между докачкой старых матчей
+DEMAND_POLL = 0.3     # как часто смотрим заявки API «человек открыл матч без снимка» (отдельная задача)
+DEMAND_RETRY = 30.0   # источники не ответили — ту же заявку не повторяем чаще (клиент опрашивает раз в секунду)
 
 log = logging.getLogger("collector")
 
@@ -103,11 +105,15 @@ class Collector:
         self.tr = translate.GoogleTranslate()
         self.last_translate = 0.0
         self._translate_task: asyncio.Task | None = None
+        # заявки API на матч без снимка — своя задача: человек ждёт, долгий шаг такта её не задерживает
+        self._demand_task: asyncio.Task | None = None
+        self._demand_failed: dict[str, float] = {}
 
     async def close(self):
         for s in (*self.sources.values(), *self.media.values(), self.fx, self.tr):
             await s.close()
-        for task in (self._avatar_task, self._bot_task, self._crest_task, self._extra_task, self._translate_task):
+        for task in (self._avatar_task, self._bot_task, self._crest_task, self._extra_task, self._translate_task,
+                     self._demand_task):
             if task is not None and not task.done():
                 task.cancel()
                 try:
@@ -1276,12 +1282,15 @@ class Collector:
         return list(dict.fromkeys(out))
 
     def backfill_ids(self, now: float) -> list[str]:
-        """Матчи без снимка: все сыгранные в сезоне (свежие первыми) и 3 ближайших."""
+        """Матчи без снимка: все сыгранные в сезоне (свежие первыми) и все предстоящие (ближайшие первыми).
+        Раньше из предстоящих брали только 3: четвёртый (кубковый, только что из жеребьёвки) открывался
+        пустым и ждал заявки. Каждый матч докачивается один раз, по одному в BACKFILL_EVERY секунд."""
         fx = [f for f in self._fixtures() if isinstance(f.get("id"), int) and f.get("kickoff")]
         done = [f for f in fx if f["status"]["finished"]][::-1]
         upcoming = [f for f in fx if not f["status"]["finished"]
-                    and f["status"]["state"] not in ("cancelled", "postponed")][:3]
-        return [str(f["id"]) for f in (*done, *upcoming) if not store.get(self.conn, f"match:{f['id']}")]
+                    and f["status"]["state"] not in ("cancelled", "postponed")]
+        return [str(f["id"]) for f in (*upcoming[:3], *done, *upcoming[3:])
+                if not store.get(self.conn, f"match:{f['id']}")]
 
     async def tick_backfill(self, now: float) -> str | None:
         """Один матч за раз, не чаще раза в BACKFILL_EVERY секунд — бережно к источникам."""
@@ -1298,6 +1307,34 @@ class Collector:
         if not m:
             self._backfill_due = now + 120  # источник не ответил — не долбим
         return fid
+
+    async def tick_demand(self, now: float, limit: int = 2) -> list[str]:
+        """Заявки API: человек открыл матч, которого нет в снимках, и ждёт. Возвращает взятые id.
+        Все источники упали — заявку на этот матч не повторяем DEMAND_RETRY секунд (клиент опрашивает часто)."""
+        taken = []
+        for fid in store.take_demand(self.conn, limit):
+            taken.append(fid)
+            if store.get(self.conn, f"match:{fid}") or now - self._demand_failed.get(fid, 0.0) < DEMAND_RETRY:
+                continue
+            m = await self.refresh_match(fid)
+            log.info("demand %s → %s", fid, m and m["source"])
+            if m:
+                self._demand_failed.pop(fid, None)
+            else:
+                self._demand_failed[fid] = now
+        return taken
+
+    async def _demand_loop(self, stop: asyncio.Event):
+        """Своя задача, а не шаг такта: команда/новости/видео идут до десятков секунд — заявка их не ждёт."""
+        while not stop.is_set():
+            try:
+                await self.tick_demand(time.time())
+            except Exception:
+                log.exception("demand: ошибка (продолжаю)")
+            try:
+                await asyncio.wait_for(stop.wait(), timeout=DEMAND_POLL)
+            except asyncio.TimeoutError:
+                pass
 
     def live_due(self, fid: str, now: float) -> bool:
         """Пора ли обновить матч в окне. Срок от редкого «idle»-обновления (до 30 мин) лайв не ждёт:
@@ -1342,12 +1379,10 @@ class Collector:
         while not stop.is_set():
             now = time.time()
             try:
-                # человек открыл матч, которого нет в снимках, и ждёт — это первым делом в такте,
-                # до долгих обновлений команды/новостей/игроков
-                for fid in store.take_demand(self.conn, 2):
-                    if not store.get(self.conn, f"match:{fid}"):
-                        m = await self.refresh_match(fid)
-                        log.info("demand %s → %s", fid, m and m["source"])
+                # человек открыл матч, которого нет в снимках, и ждёт — отдельной задачей (_demand_loop):
+                # долгие обновления команды/новостей/игроков её не задерживают
+                if self._demand_task is None or self._demand_task.done():
+                    self._demand_task = asyncio.create_task(self._demand_loop(stop))
                 if now - self.last_team >= config.TEAM_INTERVAL:
                     before = self._results_sig()
                     log.info("team: %s", await self.refresh_team())

@@ -69,6 +69,7 @@ def test_match_known_fixture_without_snapshot_asks_collector(client):
     c, conn = client
     r = c.get("/api/match/5868098")
     assert r.status_code == 200 and r.json()["pending"] is True and r.json()["available"] == []
+    assert r.headers["cache-control"] == "no-store"      # клиент переспрашивает часто — без кэша браузера
     assert store.take_demand(conn) == ["5868098"]
     assert c.get("/api/match/123").status_code == 404
 
