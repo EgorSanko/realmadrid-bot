@@ -5,9 +5,11 @@ import {
   cx,
   formatDayShort,
   formatKickoff,
+  formatKickoffShort,
   formatMinute,
-  formatTime,
+  formatTimeOrTbd,
   formatWeekdayShort,
+  type Tbd,
   plural,
   toMs,
   type DateInput,
@@ -173,6 +175,8 @@ export interface MatchCardProps {
   status: MatchStatus;
   competition: CompetitionRef;
   kickoff: DateInput;
+  /** upcoming: час / день не назначен — «время уточняется», без отсчёта */
+  tbd?: Tbd;
   home: TeamRef;
   away: TeamRef;
   /** [хозяева, гости] — для live и finished */
@@ -281,7 +285,7 @@ export function MatchCard(props: MatchCardProps) {
     <section className={cx('ui-mc', className)} style={style} aria-label={t('Ближайший матч')}>
       <div className="ui-mc__top">
         <Chip label={competition.name} size="lg" />
-        <span>{formatKickoff(kickoff)}</span>
+        <span>{formatKickoff(kickoff, props.tbd)}</span>
       </div>
       <div className="ui-mc__teams ui-mc__teams--lg">
         <div className="ui-mc__team ui-mc__team--lg">
@@ -294,7 +298,7 @@ export function MatchCard(props: MatchCardProps) {
           <span className="ui-mc__name ui-mc__name--lg">{away.name}</span>
         </div>
       </div>
-      <Countdown to={kickoff} className="ui-mc__cd" />
+      {!props.tbd && <Countdown to={kickoff} className="ui-mc__cd" />}
       {props.venue && <div className="ui-mc__venue">{props.venue}</div>}
     </section>
   );
@@ -314,6 +318,8 @@ export interface ScoreHeaderProps {
   status: MatchStatus;
   score?: [number, number];
   kickoff?: DateInput;
+  /** upcoming: час / день не назначен — «Ср, 16 дек · время уточняется» */
+  tbd?: Tbd;
   /** live: «67′» — золотом под счётом */
   minute?: string;
   /** своя подпись под счётом; по умолчанию «Матч завершён · 14 окт» / время начала */
@@ -325,11 +331,11 @@ export interface ScoreHeaderProps {
 const scorerText = (list: ScorerLine[]) => list.map((s) => `${s.name} ${s.minutes.join(' ')}`).join(', ');
 
 /** Шапка страницы матча (a-match-events): эмблемы, счёт, статус, авторы голов. */
-export function ScoreHeader({ home, away, status, score, kickoff, minute, statusText, scorers, className }: ScoreHeaderProps) {
+export function ScoreHeader({ home, away, status, score, kickoff, tbd, minute, statusText, scorers, className }: ScoreHeaderProps) {
   let sub: ReactNode = statusText;
   if (sub == null) {
     if (status === 'finished') sub = `${t('Матч завершён')}${kickoff != null ? ` · ${formatDayShort(kickoff)}` : ''}`;
-    else if (status === 'upcoming' && kickoff != null) sub = `${formatWeekdayShort(kickoff)} · ${formatTime(kickoff)} ${t('МСК')}`;
+    else if (status === 'upcoming' && kickoff != null) sub = formatKickoffShort(kickoff, tbd);
   }
   return (
     <section className={cx('ui-score-head', className)} aria-label={t('Счёт')}>
@@ -424,6 +430,8 @@ export function FormStrip({ results, opponents, size = 26, className }: FormStri
 
 interface FixtureBase {
   kickoff: DateInput;
+  /** upcoming: час / день не назначен — вместо времени «уточн.» */
+  tbd?: Tbd;
   home: TeamRef;
   away: TeamRef;
   href?: string;
@@ -488,7 +496,7 @@ export function FixtureRow(props: FixtureRowProps) {
     >
       <div className="ui-fx__date">
         <div className="ui-fx__day">{formatWeekdayShort(kickoff)}</div>
-        <div className="ui-fx__time">{formatTime(kickoff)}</div>
+        <div className="ui-fx__time">{formatTimeOrTbd(kickoff, props.tbd)}</div>
       </div>
       <div className="ui-fx__teams">
         <div className="ui-fx__team">{home.name}</div>

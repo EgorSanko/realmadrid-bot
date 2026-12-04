@@ -302,6 +302,9 @@ export interface ApiMatch {
   } | null;
   form: { home: ApiFormItem[]; away: ApiFormItem[] } | null;
   available: AvailableKey[];
+  /** час / день матча не назначен — kickoff у источника заглушка (см. ui/format: tbdOf) */
+  time_tbd?: boolean;
+  date_tbd?: boolean;
   /** матча нет в снимках, есть только строка календаря — сервер уже попросил сборщика */
   pending?: boolean;
   /** только на клиенте: шапка собрана из календаря в памяти, ответа сервера ещё нет (matchFromFixture) */
@@ -493,7 +496,8 @@ export function shouldPoll(m: ApiMatch | null, now: number = Date.now()): boolea
   if (!m) return false;
   if (m.pending) return true;
   if (m.status.live || m.status.state === 'live' || m.status.state === 'halftime') return true;
-  if (m.status.state === 'scheduled' && m.kickoff) {
+  // час не назначен — kickoff заглушка: «время начала прошло» по ней ничего не значит
+  if (m.status.state === 'scheduled' && m.kickoff && !m.time_tbd && !m.date_tbd) {
     const k = Date.parse(m.kickoff);
     return Number.isFinite(k) && now >= k && now - k < AFTER_KICKOFF_WINDOW_MS;
   }

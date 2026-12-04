@@ -7,7 +7,7 @@
 import { useRef, type MouseEventHandler, type ReactNode } from 'react';
 import { t, tc } from '../lib/i18n';
 import { Badge, Chip } from './base';
-import { cx, formatKickoff, formatTime, formatWeekdayShort, formatDayShort, type DateInput } from './format';
+import { cx, formatKickoff, formatTimeOrTbd, formatWeekdayShort, formatDayShort, type DateInput, type Tbd } from './format';
 import { FlipScore } from './flip';
 import { LeagueLogo, TeamCrest } from './images';
 import { Countdown, OutcomeBadge, type CompetitionRef, type MatchStatus, type Outcome, type TeamRef } from './match';
@@ -24,6 +24,8 @@ export interface HeroMatchCardProps {
   status: MatchStatus;
   competition: CompetitionRef;
   kickoff: DateInput;
+  /** upcoming: час / день не назначен — «время уточняется», без отсчёта */
+  tbd?: Tbd;
   home: TeamRef;
   away: TeamRef;
   score?: [number, number];
@@ -63,7 +65,7 @@ export function HeroMatchCard(props: HeroMatchCardProps) {
       <>
         <div className="ui-mc__top">
           {chip}
-          <span className="hero-mc__when">{formatKickoff(kickoff)}</span>
+          <span className="hero-mc__when">{formatKickoff(kickoff, props.tbd)}</span>
         </div>
         <div className="ui-mc__teams ui-mc__teams--lg">
           <div className="ui-mc__team ui-mc__team--lg">
@@ -76,7 +78,7 @@ export function HeroMatchCard(props: HeroMatchCardProps) {
             <span className="ui-mc__name ui-mc__name--lg">{away.name}</span>
           </div>
         </div>
-        <Countdown to={kickoff} className="ui-mc__cd" onEnd={props.onKickoff} liveOnEnd />
+        {!props.tbd && <Countdown to={kickoff} className="ui-mc__cd" onEnd={props.onKickoff} liveOnEnd />}
         {props.venue && <div className="ui-mc__venue">{props.venue}</div>}
       </>
     );
@@ -140,6 +142,7 @@ export function HeroMatchCard(props: HeroMatchCardProps) {
 
 export interface CalendarRowProps {
   kickoff: DateInput;
+  tbd?: Tbd;
   home: TeamRef;
   away: TeamRef;
   competition: CompetitionRef & { withLogo?: boolean };
@@ -163,6 +166,8 @@ export function CalendarRow({ competition, ...rest }: CalendarRowProps) {
 export interface MatchRowProps {
   kind: 'upcoming' | 'result';
   kickoff: DateInput;
+  /** upcoming: час / день не назначен — вместо времени «уточн.» */
+  tbd?: Tbd;
   home: TeamRef;
   away: TeamRef;
   competition: CompetitionRef;
@@ -208,7 +213,7 @@ export function MatchRow(p: MatchRowProps) {
         ) : (
           <>
             <span className="mrow__day">{done ? formatDayShort(kickoff) : formatWeekdayShort(kickoff)}</span>
-            {!done && <span className="mrow__time">{formatTime(kickoff)}</span>}
+            {!done && <span className="mrow__time">{formatTimeOrTbd(kickoff, p.tbd)}</span>}
           </>
         )}
       </div>

@@ -1,6 +1,6 @@
 /** Время и тексты для интерфейса. Всё время показываем по Москве; язык — lib/i18n (RU / EN). */
 
-import { isEn, pluralEn } from '../lib/i18n';
+import { isEn, pluralEn, t } from '../lib/i18n';
 
 export type DateInput = Date | string | number;
 
@@ -79,10 +79,43 @@ export function formatWeekdayShort(d: DateInput): string {
   return `${weekday(p.weekday)}, ${p.day} ${monthShort(p.month)}`;
 }
 
-/** «Вс, 18 октября · 22:00 МСК» · «Sun, 18 October · 22:00 MSK» */
-export function formatKickoff(d: DateInput): string {
+/**
+ * Час (или день) будущего матча ещё не назначен. Источник при этом всё равно отдаёт kickoff — заглушку
+ * (00:00 UTC = «03:00 МСК» или предварительный день тура): час из неё показывать и отсчитывать нельзя.
+ * 'time' — день известен, час нет; 'date' — и день предварительный.
+ */
+export type Tbd = 'time' | 'date' | null;
+
+/** Флаги API (time_tbd / date_tbd в календаре, матче, прогнозах) → Tbd. У начавшихся и сыгранных — всегда null. */
+export function tbdOf(x: { time_tbd?: boolean | null; date_tbd?: boolean | null } | null | undefined): Tbd {
+  return x?.date_tbd ? 'date' : x?.time_tbd ? 'time' : null;
+}
+
+/** «время уточняется» / «дата уточняется» */
+export function tbdText(tbd: Exclude<Tbd, null>): string {
+  return tbd === 'date' ? t('дата уточняется') : t('время уточняется');
+}
+
+/** Для узкой колонки времени в списках: «уточн.» · «TBC» */
+export function tbdShort(): string {
+  return t('уточн.');
+}
+
+/** «Вс, 18 октября · 22:00 МСК» · «Sun, 18 October · 22:00 MSK»; час не назначен — «Ср, 16 декабря · время уточняется» */
+export function formatKickoff(d: DateInput, tbd: Tbd = null): string {
   const p = mskParts(d);
-  return `${weekday(p.weekday)}, ${p.day} ${monthLong(p.month)} · ${p.hh}:${p.mm} ${isEn() ? 'MSK' : 'МСК'}`;
+  const day = `${weekday(p.weekday)}, ${p.day} ${monthLong(p.month)}`;
+  return tbd ? `${day} · ${tbdText(tbd)}` : `${day} · ${p.hh}:${p.mm} ${isEn() ? 'MSK' : 'МСК'}`;
+}
+
+/** Короткая строка начала: «Вс, 18 окт · 22:00 МСК»; час не назначен — «Ср, 16 дек · время уточняется» */
+export function formatKickoffShort(d: DateInput, tbd: Tbd = null): string {
+  return tbd ? `${formatWeekdayShort(d)} · ${tbdText(tbd)}` : `${formatWeekdayShort(d)} · ${formatTime(d)} ${isEn() ? 'MSK' : 'МСК'}`;
+}
+
+/** Время для колонки списка: «22:00» или «уточн.» */
+export function formatTimeOrTbd(d: DateInput, tbd: Tbd = null): string {
+  return tbd ? tbdShort() : formatTime(d);
 }
 
 /** Название месяца: «октября» / «October» (для дат в тексте). */

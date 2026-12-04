@@ -78,6 +78,7 @@ const en: Record<string, string> = {
   'Сохранить': 'Save',
   'Подробнее': 'More',
   'приём до {day}, {time} {tz}': 'open until {day}, {time} {tz}',
+  'приём до начала матча': 'open until kick-off',
 
   // PredictScreen
   'Прогнозы на матчи «Реала» — Мадридиста': 'Real Madrid match predictions — Madridista',

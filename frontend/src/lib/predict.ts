@@ -36,6 +36,9 @@ export interface PointsView {
 export interface PMatch {
   id: string;
   kickoff_utc: string;
+  /** час / день матча не назначен — kickoff у источника заглушка (см. ui/format: tbdOf) */
+  time_tbd?: boolean;
+  date_tbd?: boolean;
   home: PTeam;
   away: PTeam;
   rm_side: 'home' | 'away';
@@ -303,6 +306,9 @@ export interface LeaguePerson {
 export interface LeagueNextMatch {
   id: string;
   kickoff_utc: string;
+  /** час / день матча не назначен — kickoff у источника заглушка (см. ui/format: tbdOf) */
+  time_tbd?: boolean;
+  date_tbd?: boolean;
   home: PTeam;
   away: PTeam;
   rm_side: 'home' | 'away';

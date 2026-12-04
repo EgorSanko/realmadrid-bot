@@ -10,6 +10,9 @@ const en: Record<string, string> = {
   'травма': 'injury',
   'Реал Мадрид': 'Real Madrid',
   'МСК': 'MSK',
+  'время уточняется': 'time TBC',
+  'дата уточняется': 'date TBC',
+  'уточн.': 'TBC',
   'матч|матча|матчей': 'match|matches',
 
   // ui/media, ui/playerLink

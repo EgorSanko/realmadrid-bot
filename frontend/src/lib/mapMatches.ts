@@ -6,6 +6,7 @@
 import { pluralEn, t } from './i18n';
 import type { ApiFetchError, ApiFixture, ApiHome, ApiMeta, ApiStatus, ApiTable, ApiTableRow, ApiTeam, ApiTournament } from './api';
 import type { CompetitionRef, MatchStatus, Outcome, StandingRow, StandingZone, TeamRef } from '../ui/match';
+import { tbdOf, type Tbd } from '../ui/format';
 
 export const RM_ID = 8633;
 export const LALIGA_ID = 87;
@@ -112,6 +113,8 @@ export interface HeroCard {
   href: string;
   competition: Competition;
   kickoff: string;
+  /** ближайший матч без назначенного часа / дня — карточка пишет «время уточняется», отсчёта нет */
+  tbd?: Tbd;
   home: TeamRef;
   away: TeamRef;
   score?: [number, number];
@@ -128,6 +131,7 @@ function hero(f: ApiFixture): HeroCard {
     href: matchHref(f.id),
     competition: competitionOf(f.tournament),
     kickoff: f.kickoff,
+    tbd: status === 'upcoming' ? tbdOf(f) : null,
     home: teamRef(f.home),
     away: teamRef(f.away),
     score: status === 'upcoming' ? undefined : (scoreOf(f) ?? (status === 'live' ? [0, 0] : undefined)),
@@ -199,6 +203,7 @@ export function homePollMs(h: ApiHome | null, now = Date.now()): number {
   const n = h?.next;
   if (!n) return 30_000;
   if (n.status?.live) return 10_000;
+  if (tbdOf(n)) return 30_000; // час не назначен — kickoff заглушка, окна «вот-вот начнётся» нет
   const ko = Date.parse(n.kickoff);
   if (Number.isFinite(ko) && now >= ko - 5 * 60_000 && now <= ko + 3 * 3600_000 && !n.status?.finished) return 10_000;
   return 30_000;
@@ -238,6 +243,7 @@ export interface CalendarItem {
   id: number;
   href: string;
   kickoff: string;
+  tbd?: Tbd;
   home: TeamRef;
   away: TeamRef;
   competition: Competition;
@@ -283,6 +289,7 @@ export function splitFixtures(matches: ApiFixture[], tab: CompTab): { upcoming: 
         id: f.id,
         href: matchHref(f.id),
         kickoff: f.kickoff,
+        tbd: live ? null : tbdOf(f),
         home: teamRef(f.home),
         away: teamRef(f.away),
         competition: competitionOf(f.tournament),

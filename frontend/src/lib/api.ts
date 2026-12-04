@@ -47,6 +47,9 @@ export type ApiResult = 'W' | 'D' | 'L';
 export interface ApiFixture {
   id: number;
   kickoff: string;
+  /** час / день матча не назначен — kickoff у источника заглушка (см. ui/format: tbdOf) */
+  time_tbd?: boolean;
+  date_tbd?: boolean;
   tournament: ApiTournament;
   home: ApiTeam;
   away: ApiTeam;

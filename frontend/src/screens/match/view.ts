@@ -4,7 +4,7 @@
  * Даты здесь не форматируются: это делают компоненты (по МСК, ui/format.ts).
  */
 import { isEn, pluralEn, t } from '../../lib/i18n';
-import { monthName } from '../../ui/format';
+import { formatKickoffShort, monthName, tbdOf } from '../../ui/format';
 import type {
   ApiEvent,
   ApiGoal,
@@ -199,16 +199,19 @@ export function headerView(m: ApiMatch, now: number = Date.now()): HeaderView {
       return { phase: 'postponed', status: 'upcoming', statusText: t('Матч перенесён'), live: false, countdown: false, scorers };
     case 'cancelled':
       return { phase: 'cancelled', status: 'upcoming', statusText: t('Матч отменён'), live: false, countdown: false, scorers };
-    default:
+    default: {
+      // час / день не назначен: kickoff у источника — заглушка (00:00 UTC), её час не показываем и не отсчитываем
+      const tbd = tbdOf(m);
       return {
         phase: 'scheduled',
         status: 'upcoming',
         // без времени начала ScoreHeader не напишет подпись — пишем сами
-        statusText: m.kickoff ? undefined : t('Время уточняется'),
+        statusText: !m.kickoff ? t('Время уточняется') : tbd ? formatKickoffShort(m.kickoff, tbd) : undefined,
         live: false,
-        countdown: Number.isFinite(kick) && kick > now,
+        countdown: !tbd && Number.isFinite(kick) && kick > now,
         scorers,
       };
+    }
   }
 }
 

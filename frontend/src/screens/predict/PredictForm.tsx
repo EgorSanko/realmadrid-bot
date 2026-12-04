@@ -7,7 +7,7 @@ import { competitionOf } from '../../lib/mapMatches';
 import { livePoints, predictError, rmGoals, scorerName, shortName, teamIdOf } from '../../lib/predict';
 import type { NextMatch, PredictionView, SquadPlayer } from '../../lib/predict';
 import { pop, spark, stamp } from '../../lib/motion';
-import { Badge, Button, Chip, Countdown, PlayerPhoto, ScorePicker, ScoreStepper, TeamCrest, formatKickoff, formatTime, formatWeekdayShort } from '../../ui';
+import { Badge, Button, Chip, Countdown, PlayerPhoto, ScorePicker, ScoreStepper, TeamCrest, formatKickoff, formatTime, formatWeekdayShort, tbdOf, tbdText } from '../../ui';
 
 type Msg = { tone: 'ok' | 'err'; text: string } | null;
 
@@ -239,7 +239,7 @@ export function PredictForm({ match, onSaved, onClosed }: PredictFormProps) {
     <section ref={card} className="ui-card pd-match" aria-label={t('Прогноз на матч')}>
       <div className="pd-match__meta">
         <Chip label={comp.name} tone={comp.tone === 'ucl' ? 'ucl' : 'gold'} leagueId={comp.id ?? undefined} />
-        <span>{formatKickoff(match.kickoff_utc)}</span>
+        <span>{formatKickoff(match.kickoff_utc, tbdOf(match))}</span>
       </div>
       <div className="pd-teams">
         <Team t={match.home} align="start" />
@@ -290,7 +290,12 @@ export function PredictForm({ match, onSaved, onClosed }: PredictFormProps) {
           {s.needLogin && !inMiniApp() && <LoginButton compact />}
           <div className="pd-deadline">
             <span>{t('Приём до начала матча')}</span>
-            <Countdown to={match.closes_at} onEnd={onClosed} className="pd-cd" endedLabel={t('Приём закрыт')} />
+            {/* час не назначен — closes_at пока заглушка источника: отсчёт до неё не показываем */}
+            {tbdOf(match) ? (
+              <span className="pd-cd">{tbdText(tbdOf(match)!)}</span>
+            ) : (
+              <Countdown to={match.closes_at} onEnd={onClosed} className="pd-cd" endedLabel={t('Приём закрыт')} />
+            )}
           </div>
         </>
       )}
@@ -397,7 +402,10 @@ export function PredictInline({ match, onSaved, onClosed, more }: PredictFormPro
         </a>
       </div>
       <p className="home-predict__aside hp-aside">
-        {match.accepting
+        {match.accepting && tbdOf(match)
+          ? // час не назначен — closes_at пока заглушка источника (00:00 UTC): её час не пишем
+            t('приём до начала матча')
+          : match.accepting
           ? t('приём до {day}, {time} {tz}', { day: formatWeekdayShort(match.closes_at), time: formatTime(match.closes_at), tz: t('МСК') })
           : match.status === 'live'
             ? t('матч идёт')

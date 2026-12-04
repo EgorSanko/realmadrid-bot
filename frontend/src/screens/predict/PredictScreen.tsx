@@ -42,7 +42,7 @@ import {
 import { PredictForm } from './PredictForm';
 import { useAuthedGet, usePredictMatches } from './usePredict';
 import type { Load } from './usePredict';
-import { cx } from '../../ui/format';
+import { cx, tbdOf } from '../../ui/format';
 import './predict.css';
 
 type BoardTab = 'season' | 'month' | 'leagues';
@@ -556,7 +556,7 @@ function LeagueStart({ head }: { head: LeagueHeader }) {
           <p className="pd-lstart__title">
             {t('Лига стартует с матча')} <b>{matchTitle(next)}</b>
           </p>
-          <p className="pd-muted">{formatKickoff(next.kickoff_utc)}</p>
+          <p className="pd-muted">{formatKickoff(next.kickoff_utc, tbdOf(next))}</p>
           <PredictedBar done={head.predicted_next_count} of={head.members} label={nextLine(head)} />
         </>
       ) : (
