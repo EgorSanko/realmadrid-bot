@@ -667,6 +667,15 @@ def _int(v):
 
 # ---------- календарь ----------
 
+# турниры, где матч в 00:00 UTC (01:00–02:00 по Испании) не играют: такой kickoff — заглушка
+_EUROPE_LEAGUES = {87, 42, 138, 139}
+
+
+def _midnight_placeholder(utc: str | None, lid) -> bool:
+    """FotMob ставит час-заглушку 00:00 UTC и не всегда помечает её matchTimeTbd (Кубок, Real Ávila, 16.12)."""
+    return lid in _EUROPE_LEAGUES and isinstance(utc, str) and utc[11:19] == "00:00:00"
+
+
 def _fixture(f: dict) -> dict:
     st = f.get("status") or {}
     lid = (f.get("tournament") or {}).get("leagueId")
@@ -680,7 +689,7 @@ def _fixture(f: dict) -> dict:
         "kickoff": iso_utc(st.get("utcTime")),
         # время/дата ещё не назначены: kickoff — заглушка источника (00:00 UTC или предварительный день),
         # клиент показывает «время уточняется», бот о таком матче не напоминает
-        "time_tbd": bool(st.get("matchTimeTbd")) and not started,
+        "time_tbd": (bool(st.get("matchTimeTbd")) or _midnight_placeholder(st.get("utcTime"), lid)) and not started,
         "date_tbd": bool(st.get("matchDateTbd")) and not started,
         "tournament": {"id": lid, "name": (f.get("tournament") or {}).get("name"),
                        "round": (f.get("tournament") or {}).get("stage") or None, "logo": img_league(lid)},

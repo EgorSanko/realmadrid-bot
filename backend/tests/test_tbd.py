@@ -38,6 +38,12 @@ def test_fotmob_fixture_flags():
     assert next(f for f in fx if f["id"] == 5868139)["date_tbd"] is True
     assert next(f for f in fx if f["id"] == 5868098)["date_tbd"] is False      # ближайший — день утверждён
     # начавшийся матч с забытым флагом источника — уже не «уточняется»
+    # флага нет, но час — заглушка 00:00 UTC в испанском/еврокубковом турнире (так FotMob отдаёт этот матч)
+    bare = _copa_raw()
+    del bare["status"]["matchTimeTbd"], bare["status"]["matchDateTbd"]
+    assert fotmob._fixture(bare)["time_tbd"] is True
+    tour = {**bare, "tournament": {"leagueId": 489, "name": "Club Friendlies"}}
+    assert fotmob._fixture(tour)["time_tbd"] is False      # товарищеский в США может начаться в 00:00 UTC
     live = _copa_raw()
     live["status"].update(started=True, liveTime={"short": "12'"})
     assert fotmob._fixture(live)["time_tbd"] is False
