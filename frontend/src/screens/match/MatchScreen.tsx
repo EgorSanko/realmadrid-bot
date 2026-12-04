@@ -182,7 +182,7 @@ export default function MatchScreen() {
           {tab === 'overview' && <Header match={match} onKickoff={reload} />}
           <Tabs items={MOBILE_ITEMS} value={tab} onChange={setTab} ariaLabel={t('Разделы матча')} className={head.live ? 'mt-tabs--live' : undefined} />
           {match.pending ? (
-            <PendingBody />
+            <PendingBody seed={match.seed} />
           ) : (
             <div className="mt-body" key={tab}>
               {tab === 'overview' && <OverviewTab match={match} phase={head.phase} />}
@@ -269,7 +269,7 @@ function DeskMatch({
     <>
       <Header match={match} onKickoff={onKickoff} />
       {match.pending ? (
-        <PendingBody />
+        <PendingBody seed={match.seed} />
       ) : (
         <>
           <div ref={mark} className="mt-dock-mark" aria-hidden="true" />
@@ -410,7 +410,15 @@ function LoadingBody() {
   );
 }
 
-function PendingBody() {
+/** seed — шапка из календаря, ответ сервера в пути (доли секунды): без текста, только скелет. */
+function PendingBody({ seed }: { seed?: boolean }) {
+  if (seed) {
+    return (
+      <div className="mt-loading">
+        <Skeleton shape="list" rows={4} className="mt-loading__list" />
+      </div>
+    );
+  }
   return (
     <section className="ui-card mt-pending" aria-live="polite">
       <p className="mt-pending__title">{t('Данные подгружаются')}</p>

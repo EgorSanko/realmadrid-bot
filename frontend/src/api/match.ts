@@ -1,8 +1,9 @@
 /**
  * /api/match/{id}: типы ответа (форма из backend/app/model.py) и загрузка.
  *
- * Модуль без рантайм-импортов — его напрямую гоняет `node --test`.
+ * Из рантайм-импортов — только память ответов (lib/cache, чистый модуль): файл напрямую гоняет `node --test`.
  */
+import { cached, prefetch } from '../lib/cache';
 
 export type MatchState = 'scheduled' | 'live' | 'halftime' | 'finished' | 'postponed' | 'cancelled' | 'abandoned';
 export type Side = 'home' | 'away';
@@ -303,6 +304,8 @@ export interface ApiMatch {
   available: AvailableKey[];
   /** матча нет в снимках, есть только строка календаря — сервер уже попросил сборщика */
   pending?: boolean;
+  /** только на клиенте: шапка собрана из календаря в памяти, ответа сервера ещё нет (matchFromFixture) */
+  seed?: boolean;
   source?: SourceName;
   fetched_from?: string;
   stale?: boolean;
@@ -388,6 +391,48 @@ export async function fetchMatch(id: string | number, signal?: AbortSignal, fetc
   return { kind: 'ok', match: normalizeMatch(body) };
 }
 
+/** Не «ok» ответ внутри cached(): в память не кладём, наружу отдаём как обычный MatchResult. */
+class MatchMiss extends Error {
+  result: MatchResult;
+  constructor(result: MatchResult) {
+    super(result.kind);
+    this.result = result;
+  }
+}
+
+async function matchOrMiss(id: string | number, signal?: AbortSignal, fetchImpl?: FetchLike): Promise<ApiMatch> {
+  const r = await fetchMatch(id, signal, fetchImpl);
+  if (r.kind !== 'ok') throw new MatchMiss(r);
+  return r.match;
+}
+
+/**
+ * fetchMatch через память (lib/cache): удачный ответ запоминается — экран матча при повторном открытии
+ * рисуется сразу. fresh — см. cached(): 0 — всегда в сеть (опрос), по умолчанию годится только что полученное.
+ */
+export async function loadMatch(id: string | number, signal?: AbortSignal, fresh?: number, fetchImpl?: FetchLike): Promise<MatchResult> {
+  try {
+    return { kind: 'ok', match: await cached(matchUrl(id), () => matchOrMiss(id, signal, fetchImpl), fresh) };
+  } catch (e) {
+    if (e instanceof MatchMiss) return e.result;
+    throw e;
+  }
+}
+
+/** Нажали на карточку матча — запрос уходит сразу, экран матча возьмёт его ответ. */
+export function prefetchMatch(id: string | number, fetchImpl?: FetchLike): void {
+  prefetch(matchUrl(id), () => matchOrMiss(id, undefined, fetchImpl));
+}
+
+/**
+ * Шапка матча из строки календаря, пока идёт запрос: команды, турнир и время видны сразу, без скелета.
+ * Та же форма, что сервер отдаёт для матча без снимка (pending), с пометкой seed.
+ */
+export function matchFromFixture(f: object): ApiMatch | null {
+  const m = { ...f, pending: true, seed: true, available: [] } as unknown;
+  return isMatch(m) ? normalizeMatch(m) : null;
+}
+
 /** Отпечаток содержимого без служебных полей возраста — чтобы не перерисовывать одно и то же. */
 export function matchFingerprint(m: ApiMatch): string {
   const { age_s, updated_at, stale, ...rest } = m;
@@ -426,10 +471,20 @@ export function commentaryUrl(id: string | number): string {
 /* ---------- когда опрашивать ---------- */
 
 export const LIVE_POLL_MS = 10_000;
+/**
+ * Матч без снимка (pending): сборщик тянет его за 1–2 с — переспрашиваем сразу и часто, дальше реже.
+ * Раньше ждали общие 10 с: данные уже лежали на сервере, а экран показывал «подгружаются».
+ */
+const PENDING_POLL_MS = [700, 1000, 1500, 2000, 3000, 5000];
+
+/** Через сколько спросить снова; tries — сколько ответов pending уже получено подряд. */
+export function pollDelay(m: ApiMatch, tries: number): number {
+  return m.pending ? PENDING_POLL_MS[tries] ?? LIVE_POLL_MS : LIVE_POLL_MS;
+}
 const AFTER_KICKOFF_WINDOW_MS = 3 * 60 * 60 * 1000;
 
 /**
- * Опрашивать ли сервер раз в 10 с:
+ * Опрашивать ли сервер (раз в 10 с; pending — чаще, см. pollDelay):
  * идёт матч / перерыв; заголовок pending (данные вот-вот появятся);
  * время начала прошло, а статус ещё «до начала» (ждём, когда сборщик увидит старт).
  * До начала и после финального свистка — не опрашиваем.

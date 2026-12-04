@@ -7,13 +7,16 @@ import './styles/desktop.css';
 import { App } from './App';
 import { telegramReady } from './telegram';
 import { authHeaders, bootstrapAuth, telegramInitData } from './lib/auth';
-import { initShell, isNativeApp } from './lib/shell';
+import { bootPrefetch } from './lib/prefetch';
+import { initShell, isDesktop, isNativeApp } from './lib/shell';
 import { detectPlatform, reportVisit } from './lib/visit';
 
 /** Отрисовка приложения — после того как main.tsx выбрал язык и загрузил словарь. */
 export async function start(inTelegram: boolean) {
   // оболочка: мини-апп или сайт (на сайте от 1024 px — десктопная раскладка)
   initShell(inTelegram);
+  // данные первого экрана — сразу, не после заставки: к её концу ответы уже в памяти (lib/prefetch)
+  bootPrefetch(window.location.pathname, isDesktop());
   // вход не задерживает отрисовку: в мини-аппе — тихо по initData, на сайте — /api/auth/me по cookie
   const authReady = bootstrapAuth();
   // счётчик людей (раз в день, анонимно): после входа — чтобы связать устройство с аккаунтом, но не дольше 4 с

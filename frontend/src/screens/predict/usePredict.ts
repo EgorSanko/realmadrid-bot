@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AuthFetchError, authFetch, useAuth } from '../../lib/auth';
+import { cacheGet, cachePut } from '../../lib/cache';
+import { withLang } from '../../lib/i18n';
 import { useRefreshBump } from '../../lib/refresh';
 import type { MatchesResponse, PredictionView } from '../../lib/predict';
 
@@ -10,22 +12,38 @@ export type Load<T> =
 
 const LIVE_POLL_MS = 45_000;
 
+const authedKey = (who: string | number, path: string) => `auth:${who}:${withLang(path)}`;
+
 /**
  * GET с входом (заголовки — lib/auth). Ждёт, пока станет ясно, вошёл ли пользователь, и перечитывает
  * при входе/выходе. Повторная загрузка не сбрасывает уже показанные данные.
+ * Прошлый ответ этого пользователя по этому адресу (lib/cache) показываем сразу — экран и вкладки
+ * рейтинга открываются без скелета; запрос всё равно уходит, свежий ответ заменяет показанный.
  */
 export function useAuthedGet<T>(path: string | null, deps: unknown[] = []): [Load<T>, () => void, (f: (d: T) => T) => void] {
   const auth = useAuth();
-  const [state, setState] = useState<Load<T>>({ kind: 'loading' });
+  const who = auth.status === 'user' ? auth.user?.id ?? 0 : auth.status;
+  const key = path != null && auth.status !== 'loading' ? authedKey(who, path) : null;
+  const [state, setState] = useState<Load<T>>(() => {
+    const hit = key ? cacheGet<T>(key) : null;
+    return hit ? { kind: 'ok', data: hit.data } : { kind: 'loading' };
+  });
   const [attempt, setAttempt] = useState(0);
   const reload = useCallback(() => setAttempt((a) => a + 1), []);
   const settle = useRefreshBump(reload);
-  const who = auth.status === 'user' ? auth.user?.id ?? 0 : auth.status;
+  const keyRef = useRef(key);
+  keyRef.current = key;
   useEffect(() => {
-    if (auth.status === 'loading' || path == null) return;
+    if (key == null || path == null) return;
     const ctl = new AbortController();
+    // другой адрес (вкладка рейтинга, лига) — что знаем о нём, показываем сразу
+    const hit = cacheGet<T>(key);
+    if (hit) setState({ kind: 'ok', data: hit.data });
     authFetch<T>(path, { signal: ctl.signal })
-      .then((data) => setState({ kind: 'ok', data }))
+      .then((data) => {
+        cachePut(key, data);
+        setState({ kind: 'ok', data });
+      })
       .catch((e: Error) => {
         if (ctl.signal.aborted) return;
         const fe = e instanceof AuthFetchError ? e : null;
@@ -38,8 +56,18 @@ export function useAuthedGet<T>(path: string | null, deps: unknown[] = []): [Loa
       });
     return () => ctl.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path, who, attempt, ...deps]);
-  const patch = useCallback((f: (d: T) => T) => setState((s) => (s.kind === 'ok' ? { kind: 'ok', data: f(s.data) } : s)), []);
+  }, [key, attempt, ...deps]);
+  const patch = useCallback(
+    (f: (d: T) => T) =>
+      setState((s) => {
+        if (s.kind !== 'ok') return s;
+        const data = f(s.data);
+        // правка на месте (свой прогноз) — и в память, иначе при возврате на экран мелькнёт старое
+        if (keyRef.current) cachePut(keyRef.current, data);
+        return { kind: 'ok', data };
+      }),
+    [],
+  );
   return [state, reload, patch];
 }
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { cacheGet, cached } from './cache';
 import { t, withLang } from './i18n';
 import { useRefreshBump } from './refresh';
 
@@ -46,12 +47,15 @@ export interface Resource<T> {
   reload: () => void;
 }
 
-/** Загрузить один раз при монтировании; reload — повторить (кнопка в ErrorState). */
+/**
+ * Загрузить один раз при монтировании; reload — повторить (кнопка в ErrorState).
+ * Экран открыли повторно — прошлый ответ из памяти (lib/cache) показываем сразу, без скелета,
+ * и перечитываем в фоне; «Повторить» и pull-to-refresh всегда идут в сеть.
+ */
 export function useApiResource<T>(url: string): Resource<T> {
-  const [state, setState] = useState<{ data: T | null; error: Error | null; loading: boolean }>({
-    data: null,
-    error: null,
-    loading: true,
+  const [state, setState] = useState<{ data: T | null; error: Error | null; loading: boolean }>(() => {
+    const hit = cacheGet<T>(withLang(url));
+    return { data: hit?.data ?? null, error: null, loading: !hit };
   });
   const [attempt, setAttempt] = useState(0);
   const reload = useCallback(() => setAttempt((a) => a + 1), []);
@@ -59,9 +63,13 @@ export function useApiResource<T>(url: string): Resource<T> {
 
   useEffect(() => {
     const ctl = new AbortController();
-    setState((s) => ({ ...s, loading: true, error: null }));
-    getJson<T>(url, ctl.signal)
-      .then((data) => setState({ data, error: null, loading: false }))
+    const key = withLang(url);
+    const hit = cacheGet<T>(key);
+    setState((s) => (hit ? { data: hit.data, error: null, loading: false } : { ...s, loading: true, error: null }));
+    cached<T>(key, () => getJson<T>(url, ctl.signal), attempt ? 0 : undefined)
+      .then((data) => {
+        if (!ctl.signal.aborted) setState({ data, error: null, loading: false });
+      })
       .catch((error: Error) => {
         if (ctl.signal.aborted) return;
         setState((s) => ({ data: s.data, error, loading: false }));

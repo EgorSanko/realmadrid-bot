@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiFetchError, fetchApi } from './api';
+import { cacheGet, cached } from './cache';
+import { withLang } from './i18n';
 import { onRefresh } from './refresh';
 
 export interface PollState<T> {
@@ -17,12 +19,14 @@ export interface PollState<T> {
 /**
  * Опрос эндпоинта: интервал считается по последним данным (во время матча — чаще).
  * Пока вкладка скрыта — не опрашиваем; при возврате (visibilitychange) — сразу.
+ * Экран открыли повторно — сразу показываем прошлый ответ из памяти (lib/cache) и перечитываем в фоне.
  */
 export function usePoll<T>(path: string, intervalFor: (data: T | null) => number): PollState<T> {
-  const [data, setData] = useState<T | null>(null);
+  const [seed] = useState(() => cacheGet<T>(withLang(path)));
+  const [data, setData] = useState<T | null>(seed?.data ?? null);
   const [error, setError] = useState<ApiFetchError | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [receivedAt, setReceivedAt] = useState(0);
+  const [loading, setLoading] = useState(!seed);
+  const [receivedAt, setReceivedAt] = useState(seed?.at ?? 0);
   const intervalRef = useRef(intervalFor);
   intervalRef.current = intervalFor;
   const loadRef = useRef<() => void>(() => {});
@@ -33,7 +37,8 @@ export function usePoll<T>(path: string, intervalFor: (data: T | null) => number
     let alive = true;
     let ctrl: AbortController | null = null;
     let timer = 0;
-    let last: T | null = null;
+    const key = withLang(path);
+    let last: T | null = cacheGet<T>(key)?.data ?? null;
 
     const schedule = () => {
       window.clearTimeout(timer);
@@ -43,17 +48,19 @@ export function usePoll<T>(path: string, intervalFor: (data: T | null) => number
       }, intervalRef.current(last));
     };
 
-    const load = async () => {
+    // first — первая загрузка экрана: годится ответ, полученный только что (прогрев, соседний блок);
+    // опрос, «Повторить» и возврат на вкладку всегда идут в сеть
+    const load = async (first = false) => {
       ctrl?.abort();
       const c = new AbortController();
       ctrl = c;
       try {
-        const d = await fetchApi<T>(path, c.signal);
+        const d = await cached<T>(key, () => fetchApi<T>(path, c.signal), first ? undefined : 0);
         if (!alive || c.signal.aborted) return;
         last = d;
         setData(d);
         setError(null);
-        setReceivedAt(Date.now());
+        setReceivedAt(cacheGet<T>(key)?.at ?? Date.now());
       } catch (e) {
         if (!alive || (e as Error).name === 'AbortError') return;
         setError(e instanceof ApiFetchError ? e : new ApiFetchError(0, null, String(e)));
@@ -72,7 +79,7 @@ export function usePoll<T>(path: string, intervalFor: (data: T | null) => number
       if (document.visibilityState === 'visible') loadRef.current();
     };
 
-    void load();
+    void load(true);
     document.addEventListener('visibilitychange', onVisible);
     // pull-to-refresh: перечитать сейчас (опрос дальше идёт своим чередом)
     const off = onRefresh(() => {

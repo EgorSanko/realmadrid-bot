@@ -11,6 +11,8 @@ import { Toaster } from './components/Toaster';
 import { backgroundOf } from './lib/playerNav';
 import { useDesktop } from './lib/shell';
 import { rememberRects } from './lib/flipOrigin';
+import { prefetchMatch } from './api/match';
+import { IDLE_PATHS, matchIdOf, warm } from './lib/prefetch';
 import { reducedMotion } from './lib/motion';
 import { SECTIONS, sectionActive } from './sections';
 import HomeScreen from './screens/HomeScreen';
@@ -51,7 +53,10 @@ function usePreloadScreens() {
     const idle = (window as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
     const run = () => {
       // по одному, чтобы не отнимать сеть у данных текущего экрана
-      SCREENS.reduce<Promise<unknown>>((q, s) => q.then(s.preload).catch(() => {}), Promise.resolve());
+      // следом — данные вкладок меню (lib/prefetch): первое нажатие открывает экран без скелета
+      void SCREENS.reduce<Promise<unknown>>((q, s) => q.then(s.preload).catch(() => {}), Promise.resolve()).then(() =>
+        warm(IDLE_PATHS),
+      );
     };
     const t = window.setTimeout(() => (idle ? idle(run, { timeout: 2000 }) : run()), 1200);
     return () => window.clearTimeout(t);
@@ -139,8 +144,20 @@ function useRouteMotion(pathname: string, app: React.RefObject<HTMLDivElement | 
       const crests = Array.from(a.querySelectorAll('img.ui-crest'));
       if (crests.length >= 2) rememberRects(`match:${id}`, crests.slice(0, 2).map((c) => c.getBoundingClientRect()));
     };
+    // мышь нажата на карточке матча — запрос уходит сразу, до отпускания и перехода (~0,1 с форы);
+    // касание пальцем не считаем: им чаще листают список
+    const onDown = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse' || e.button !== 0) return;
+      const href = (e.target as Element | null)?.closest?.('a[href^="/match/"]')?.getAttribute('href');
+      const id = href ? matchIdOf(href) : null;
+      if (id) prefetchMatch(decodeURIComponent(id));
+    };
     document.addEventListener('click', onClick, true);
-    return () => document.removeEventListener('click', onClick, true);
+    document.addEventListener('pointerdown', onDown, true);
+    return () => {
+      document.removeEventListener('click', onClick, true);
+      document.removeEventListener('pointerdown', onDown, true);
+    };
   }, []);
 }
 
