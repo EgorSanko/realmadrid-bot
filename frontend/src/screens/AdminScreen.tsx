@@ -283,7 +283,7 @@ export default function AdminScreen() {
         ) : (
           <>
             <span className="admin-off">Эфир выключен</span>
-            <p className="admin-hint">Зрители видят «Трансляция появится здесь».</p>
+            <p className="admin-hint">Блока трансляции на главной у зрителей нет.</p>
           </>
         )}
       </section>

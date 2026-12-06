@@ -38,8 +38,6 @@ const en: Record<string, string> = {
   // трансляция и плеер
   'Трансляция': 'Live stream',
   'Трансляция: {title}': 'Live stream: {title}',
-  'Трансляция появится здесь': 'The stream will appear here',
-  'Эфир включится перед стартовым свистком': 'The broadcast starts just before kick-off',
   'Включить звук': 'Unmute',
   'Выключить звук': 'Mute',
   'Загрузка трансляции': 'Loading stream',

@@ -26,22 +26,6 @@ html.desk .home--desk .stream { margin: 0; }
 html.desk .home--desk .stream .player { border-radius: 22px; border: 1px solid var(--line); }
 html.desk .home--desk .stream__title { margin: 10px 2px 0; font-size: 14px; }
 
-/* эфира нет — компактная строка, а не пустой экран 16:9 */
-html.desk .home--desk .stream-empty {
-  display: grid;
-  grid-template-columns: 52px minmax(0, 1fr);
-  column-gap: 16px;
-  row-gap: 2px;
-  align-items: center;
-  justify-items: start;
-  height: auto;
-  margin: 0;
-  padding: 18px 22px;
-  text-align: left;
-}
-html.desk .home--desk .stream-empty__icon { grid-row: span 2; }
-html.desk .home--desk .stream-empty__text { max-width: none; }
-
 /* правая колонка */
 html.desk .home--desk .dk-table-mini .ui-table { font-size: 13px; }
 html.desk .home--desk .hd-form__strip { margin-top: 14px; justify-content: space-between; }
