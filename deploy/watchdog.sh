@@ -70,6 +70,7 @@ fi
 API_URL="${API_URL:-http://127.0.0.1:8010}"
 # ESPN — запасной и отваливается по нескольку раз в день: о нём не пишем (решение владельца 04.12.2026)
 SRC_WATCH="${SRC_WATCH:-fotmob}"
+REMOTE_DATA="${REMOTE_DATA:-/opt/rm-v2/data}"
 SRC_MAX_AGE="${SRC_MAX_AGE:-3600}"
 SRC_EVERY="${SRC_EVERY:-21600}"
 SOURCES_TG="${SOURCES_TG:-1}"
@@ -92,6 +93,8 @@ tg_send() {   # $1 — текст; админы из .env, через SOCKS-ту
 
 if [ "$SOURCES_TG" = "1" ] && src_json="$(curl -s -m 10 "$API_URL/api/health/sources" 2>/dev/null)" && [ -n "$src_json" ]; then
   for src in $SRC_WATCH; do
+    # выключен владельцем (data/disabled_sources) — молчит намеренно, не тревожим
+    grep -qiwx "$src" "$REMOTE_DATA/disabled_sources" 2>/dev/null && { rm -f "$STATE_DIR/src-$src.down"; continue; }
     age="$(printf '%s' "$src_json" | python3 -c '
 import sys, json
 d = json.load(sys.stdin); s = d.get("sources", d)
