@@ -57,13 +57,14 @@ test('стадион: вместимость и покрытие по-русск
 
 test('погода: иконка, температура и описание по-русски, без ветра', () => {
   const w = weatherView(LIVE)!;
-  assert.deepEqual(w, { temp: '10 °C', text: 'Облачно', icon: 'cloudy', details: 'влажность 78% · облачность 92% · осадки 0 мм' });
+  assert.deepEqual(w, { temp: '10 °C', text: 'Облачно', icon: 'cloudy', details: 'влажность 78% · облачность 92% · осадки 0 мм', credit: null });
   assert.ok(!JSON.stringify(w).includes('ветер'));
   const m = structuredClone(LIVE);
   m.weather = { ...m.weather!, key: 'weather_condition_light_rain', temp: 7.6 };
   assert.deepEqual([weatherView(m)!.temp, weatherView(m)!.text, weatherView(m)!.icon], ['8 °C', 'Небольшой дождь', 'rain']);
   m.weather = { ...m.weather!, key: 'weather_condition_something_new' };
   assert.equal(weatherView(m)!.text, null); // английский не выводим
+  assert.equal(weatherView({ ...m, weather: { ...m.weather!, source: 'openmeteo' } })!.credit!.name, 'Open-Meteo');
   assert.equal(weatherView(OLD), null); // в старом снимке погоды нет
 });
 

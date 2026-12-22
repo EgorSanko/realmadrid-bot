@@ -51,7 +51,7 @@ export function SiteFooter() {
         </a>
       </div>
       <p className="sf__legal">
-        {t('Неофициальный фан-проект, не связан с Real Madrid CF. Данные: FotMob, SofaScore, ESPN; новости: Чемпионат, Спорт-Экспресс, Sports.ru.')}{' '}
+        {t('Неофициальный фан-проект, не связан с Real Madrid CF. Данные: ESPN, FotMob, SofaScore, Open-Meteo; новости: Чемпионат, Спорт-Экспресс, Sports.ru.')}{' '}
         <a {...link('/privacy')}>{t('Политика конфиденциальности')}</a> ·{' '}
         <a {...link('/terms')}>{t('Условия')}</a>
       </p>

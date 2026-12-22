@@ -131,6 +131,12 @@ BREAKER_THRESHOLD = _int("BREAKER_THRESHOLD", 3)   # подряд ошибок �
 BREAKER_COOLDOWN = _int("BREAKER_COOLDOWN", 60)    # первая пауза, дальше удваивается
 BREAKER_MAX_COOLDOWN = _int("BREAKER_MAX_COOLDOWN", 900)
 
+# --- добавки к матчу (app/blend.py): BSD и погода ---
+ENRICH_TIMEOUT = _int("ENRICH_TIMEOUT", 6)          # дольше матч добавок не ждёт
+BSD_LIVE_INTERVAL = _int("BSD_LIVE_INTERVAL", 60)   # оценки, xG и давление в лайве
+# номер матча, которого нет у FotMob: база + id ESPN (в JS безопасно, с id FotMob не пересекается)
+ESPN_ID_BASE = 9_000_000_000
+
 # отладка лайва на любом матче: id FotMob через запятую — сборщик считает их «в окне»
 DEBUG_LIVE_MATCHES = [int(x) for x in os.environ.get("DEBUG_LIVE_MATCH", "").replace(" ", "").split(",") if x.isdigit()]
 

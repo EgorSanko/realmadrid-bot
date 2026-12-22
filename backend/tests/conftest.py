@@ -30,3 +30,27 @@ def tmp_db(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "HEARTBEAT_FILE", str(tmp_path / "hb"))
     monkeypatch.delenv("DISABLED_SOURCES", raising=False)
     return tmp_path
+
+
+@pytest.fixture(autouse=True)
+def _no_addon_network(monkeypatch):
+    """Добавки к матчу (погода, BSD) в тестах в сеть не ходят: нужен ответ — тест подменяет его сам."""
+    from app.sources import weather
+    from app.sources.base import SourceError
+
+    async def offline(self, url, params):
+        raise SourceError("в тестах сети нет")
+
+    monkeypatch.setattr(weather.OpenMeteo, "_fetch", offline, raising=False)
+    monkeypatch.delenv("BSD_API_KEY", raising=False)
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _one_ssl_context():
+    """Сборщик создаёт с десяток httpx-клиентов, и каждый заново читает сертификаты (~0,5 с). В тестах — один раз."""
+    import httpx._transports.default as transport
+
+    ready = transport.create_ssl_context()
+    original, transport.create_ssl_context = transport.create_ssl_context, lambda *a, **k: ready
+    yield
+    transport.create_ssl_context = original

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { commentaryUrl, type ApiCommentary, type ApiMatch } from '../../api/match';
-import { t } from '../../lib/i18n';
+import { t, withLang } from '../../lib/i18n';
 import { usePlayerLinks } from '../../lib/playerNav';
 import { Badge, EmptyState, EventIcon, PlayerInline, Skeleton, Tabs, TeamCrest, type MatchEventType } from '../../ui';
 import { cx } from '../../ui/format';
@@ -74,7 +74,7 @@ const EMPTY_FILTER: Record<Exclude<FeedFilter, 'all'>, string> = {
 
 /**
  * «Онлайн»: «Ключевое» — наша лента по событиям (по-русски), компактными строками, с фильтром;
- * «Все комментарии» — оригинал Opta (EN).
+ * «Все комментарии» — лента ESPN по-русски, у старых матчей — оригинал Opta (EN).
  * panel — сайт на компьютере: своя карточка с заголовком, высотой в экран и своей прокруткой; шапка (заголовок,
  * вкладки, фильтр) прилипает сверху.
  */
@@ -105,7 +105,7 @@ export function OnlineTab({ match, phase, panel }: { match: ApiMatch; phase: Pha
               className="mo-modes"
               items={[
                 { id: 'key', label: t('Ключевое') },
-                { id: 'en', label: t('Все комментарии (EN)') },
+                { id: 'en', label: match.commentary?.lang === 'ru' ? t('Все комментарии') : t('Все комментарии (EN)') },
               ]}
               value={m}
               onChange={setMode}
@@ -259,7 +259,7 @@ function Commentary({ id, live }: { id: number | string; live: boolean }) {
       ctl?.abort();
       ctl = new AbortController();
       try {
-        const r = await fetch(commentaryUrl(id), { signal: ctl.signal });
+        const r = await fetch(withLang(commentaryUrl(id)), { signal: ctl.signal });
         const body = r.ok ? ((await r.json()) as ApiCommentary) : null;
         if (!alive) return;
         if (body && Array.isArray(body.items)) setSt({ kind: 'ok', data: body });
@@ -295,7 +295,7 @@ function Commentary({ id, live }: { id: number | string; live: boolean }) {
           <CommentaryItem key={r.key} r={r} fresh={fresh.has(r.key)} links={links} />
         ))}
       </ol>
-      <p className="mo-src">{t('Текст: Opta via FotMob, на английском')}</p>
+      <p className="mo-src">{st.data.attribution === 'ESPN' ? t('Текст: ESPN') : t('Текст: Opta via FotMob, на английском')}</p>
     </>
   );
 }

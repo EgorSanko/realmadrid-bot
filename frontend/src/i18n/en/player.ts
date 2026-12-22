@@ -10,6 +10,7 @@ const en: Record<string, string> = {
   'Игрок не найден': 'Player not found',
   'Источник не знает такого игрока': 'The data source doesn’t know this player',
   'К составу': 'To the squad',
+  'Сезон посчитан по матчам Реала': 'Season totals calculated from Real Madrid matches',
   'Данные игрока недоступны': 'Player data unavailable',
   'Не удалось загрузить': 'Couldn’t load',
   'Источник сейчас не отвечает — попробуй чуть позже': 'The data source isn’t responding — try again a bit later',

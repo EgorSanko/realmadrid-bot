@@ -222,7 +222,7 @@ function PlayerBody({ p }: { p: ApiPlayer }) {
           {current === 'career' && <CareerCard p={p} />}
           <p className="pc-foot">
             {p.stale ? t('Данные могли устареть') + ' · ' : ''}
-            {p.source === 'sofascore' ? 'SofaScore' : 'FotMob'}
+            {p.source === 'sofascore' ? 'SofaScore' : p.source === 'own' ? t('Сезон посчитан по матчам Реала') : 'FotMob'}
             {upd ? ' · ' + t('обновлено в {time} МСК', { time: upd }) : ''}
           </p>
         </div>
@@ -242,7 +242,7 @@ function PlayerBody({ p }: { p: ApiPlayer }) {
       {current === 'career' && <CareerCard p={p} />}
       <p className="pc-foot">
         {p.stale ? t('Данные могли устареть') + ' · ' : ''}
-        {p.source === 'sofascore' ? 'SofaScore' : 'FotMob'}
+        {p.source === 'sofascore' ? 'SofaScore' : p.source === 'own' ? t('Сезон посчитан по матчам Реала') : 'FotMob'}
         {upd ? ' · ' + t('обновлено в {time} МСК', { time: upd }) : ''}
       </p>
     </>

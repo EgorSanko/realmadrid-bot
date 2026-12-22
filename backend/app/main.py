@@ -294,14 +294,15 @@ def _match_extras(conn, match_id: str, m: dict, lng: str = "ru") -> dict:
                        "updated_at": _iso(vote["fetched_at"]) if vote else None}
     ltc = store.get(conn, f"ltc:{match_id}")
     if ltc and ltc["data"].get("items"):
-        out["commentary"] = {"count": len(ltc["data"]["items"]), "lang": ltc["data"].get("lang") or "en",
+        out["commentary"] = {"count": len(ltc["data"]["items"]), "lang": "ru" if ltc["source"] == "espn" and lng != i18n.EN else ltc["data"].get("lang") or "en",
                              "updated_at": _iso(ltc["fetched_at"])}
     return out
 
 
 @app.get("/api/match/{match_id}/commentary")
-def match_commentary(match_id: str) -> JSONResponse:
-    """Текстовая трансляция Opta (через FotMob), английский оригинал: записи новыми первыми."""
+def match_commentary(match_id: str, lang: str | None = None) -> JSONResponse:
+    """Текстовая трансляция, записи новыми первыми. FotMob — английский оригинал; ESPN — по-русски там,
+    где событие описано шаблоном (text_ru), остальное и ?lang=en — оригинал."""
     conn = _db()
     try:
         snap = store.get(conn, f"ltc:{match_id}")
@@ -310,8 +311,12 @@ def match_commentary(match_id: str) -> JSONResponse:
         m = store.get(conn, f"match:{match_id}")
         live = bool(m and m["data"]["status"]["live"])
         meta = _meta(snap, 6 * config.LTC_INTERVAL if live else STALE_AFTER["match_idle"])
-        return _resp({**meta, "lang": snap["data"].get("lang") or "en", "attribution": "Opta via FotMob",
-                      "items": snap["data"]["items"], "available": ["commentary"]}, 15 if live else 120)
+        espn_feed = snap["source"] == "espn"
+        ru = espn_feed and i18n.lang(lang) != i18n.EN
+        items = [{**{k: v for k, v in x.items() if k != "text_ru"}, "text": (ru and x.get("text_ru")) or x["text"]}
+                 for x in snap["data"]["items"]]
+        return _resp({**meta, "lang": "ru" if ru else snap["data"].get("lang") or "en",
+                      "attribution": "ESPN" if espn_feed else "Opta via FotMob", "items": items, "available": ["commentary"]}, 15 if live else 120)
     finally:
         conn.close()
 

@@ -96,12 +96,12 @@ def test_available_is_honest(matches):
     for n in ("sofascore", "espn", "livescore"):
         assert not a[n] & {"venue_details", "weather", "referee_stats", "zones"}, n
     assert {"ratings", "shotmap", "momentum", "potm", "xg", "stats_periods"} <= a["sofascore"]
-    for k in ("ratings", "xg", "shotmap", "momentum", "potm", "lineup_positions"):
+    for k in ("ratings", "xg", "shot_xg", "momentum", "potm"):
         assert k not in a["espn"], k
     assert "ratings" not in a["livescore"] and "shotmap" in a["livescore"] and "shot_xg" not in a["livescore"]
     # пустые блоки действительно пустые
     e = matches["espn"]
-    assert e["shots"] == [] and e["momentum"] == [] and e["potm"] is None
+    assert all(s["xg"] is None for s in e["shots"]) and e["momentum"] == [] and e["potm"] is None
     assert all(p["rating"] is None for p in e["lineups"]["home"]["starters"])
 
 

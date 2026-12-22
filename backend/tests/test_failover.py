@@ -137,7 +137,7 @@ def test_match_chain_failover(tmp_db, monkeypatch):
     drop()
     m = run(c.refresh_match("6106274"))
     assert m["source"] == "espn"
-    assert not {"ratings", "xg", "shotmap", "momentum"} & set(m["available"])
+    assert not {"ratings", "xg", "shot_xg", "momentum"} & set(m["available"])
 
     flag.write_text("fotmob,sofascore,espn")
     drop()

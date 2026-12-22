@@ -34,12 +34,12 @@ import time
 from collections import deque
 from datetime import datetime, timedelta, timezone
 
-from . import avatars, bot, broadcast, cleanup, config, crests, reminders, store, translate
+from . import avatars, blend, bot, broadcast, cleanup, config, crests, own_stats, reminders, store, translate
 from .predictions import db as predictions_db
 from .predictions.service import PredictionService, utcnow
 from .predictions.snapshot_provider import SnapshotProvider
-from .model import compute_available, iso_utc, name_key, same_person, same_team, ts
-from .sources import article, espn, fotmob, livescore, media, sofascore
+from .model import compute_available, img_player, iso_utc, name_key, same_person, same_team, ts
+from .sources import article, bsd, espn, fotmob, livescore, media, sofascore, weather
 from .sources.base import NotFound, SourceError
 
 BACKFILL_EVERY = 4.0  # секунд между докачкой старых матчей
@@ -62,6 +62,10 @@ class Collector:
         self.ss = sofascore.SofaScore()
         self.es = espn.ESPN()
         self.ls = livescore.LiveScore()
+        # добавки к матчу (app/blend.py): в цепочку не входят, их отказ матч не роняет
+        self.bsd = bsd.BSD()
+        self.meteo = weather.OpenMeteo()
+        self.adds: dict[tuple, tuple] = {}        # (источник, id, часть) → (когда, данные)
         self.sources = {"fotmob": self.fm, "sofascore": self.ss, "espn": self.es, "livescore": self.ls}
         self.match_due: dict[str, float] = {}     # id → когда обновлять
         self.match_cycle: dict[str, int] = {}     # счётчик циклов (для «лёгких» запросов SofaScore/LiveScore)
@@ -110,7 +114,7 @@ class Collector:
         self._demand_failed: dict[str, float] = {}
 
     async def close(self):
-        for s in (*self.sources.values(), *self.media.values(), self.fx, self.tr):
+        for s in (*self.sources.values(), *self.media.values(), self.fx, self.tr, self.bsd, self.meteo):
             await s.close()
         for task in (self._avatar_task, self._bot_task, self._crest_task, self._extra_task, self._translate_task,
                      self._demand_task):
@@ -510,11 +514,63 @@ class Collector:
                     log.warning("%s: %s: %s", kind, name, e)
                     continue
                 if data:
+                    if kind == "team":
+                        data = await self._own_team(data)
                     store.put(self.conn, kind, name, data)
                     got = name
                     break
             done[kind] = got or "stale"
         return done
+
+    async def _own_team(self, team: dict) -> dict:
+        """Без FotMob: голы, оценки, лидеры и карточки игроков Реала — из наших снимков матчей (app/own_stats.py)."""
+        matches = own_stats.load_matches(self.conn)
+        names = own_stats.known_names(matches)
+        if names != ((store.get(self.conn, "ctx:known") or {}).get("data") or {}):
+            store.put(self.conn, "ctx:known", "own", names)
+        for line in team["squad"].values():
+            for p in line:
+                if not p.get("id") and names.get(name_key(p["name"])):
+                    p["id"] = names[name_key(p["name"])]
+                    p["photo"] = img_player(p["id"])
+        if self.bsd.available():
+            try:
+                tid = await self._bsd_team()
+                if tid:
+                    team["injuries"] = bsd.normalize_injuries(await self._add("bsd", "team", "squad", 3600,
+                                                                              lambda: self.bsd.squad(tid)), self._ctx("bsd"))
+            except SourceError as e:
+                log.info("team: bsd: %s", e)
+        hurt = {str(i["id"]) for i in team["injuries"] if i.get("id")}
+        if hurt and "injuries" not in team["available"]:
+            team["available"].append("injuries")
+        cards = {}
+        for line, players in team["squad"].items():
+            for p in players:
+                if p.get("id"):
+                    p["injured"] = str(p["id"]) in hurt
+                    cards[int(p["id"])] = (store.get(self.conn, f"player:{p['id']}") or {}).get("data") or {}
+        team = own_stats.enrich_team(team, matches, cards)
+        now = time.time()
+        with self.conn:
+            for line, players in team["squad"].items():
+                for p in players:
+                    if not p.get("id"):
+                        continue
+                    snap = store.get(self.conn, f"player:{p['id']}")
+                    if snap and snap["source"] != "own" and now - snap["fetched_at"] < config.PLAYER_INTERVAL:
+                        continue                   # свежая карточка от источника полнее
+                    card = own_stats.player_card(matches, int(p["id"]), {**p, "line": line}, snap and snap["data"])
+                    if not card:
+                        continue
+                    inj = next((i for i in team["injuries"] if str(i.get("id")) == str(p["id"])), None)
+                    if inj:
+                        card["status"] = {"type": inj["type"], "name": None, "expected_return": inj["expected_return"],
+                                          "updated": None}
+                        card["available"].append("status")
+                    store.put(self.conn, f"player:{p['id']}", "own", card)
+                    self.conn.execute("DELETE FROM snapshots WHERE key=?", (f"player_fail:{p['id']}",))
+        return team
 
     def _ctx(self, source: str, match_id=None) -> dict:
         ctx = {"teams": store.map_all(self.conn, "team", source),
@@ -531,6 +587,8 @@ class Collector:
                 ctx["numbers"] = c["data"]["numbers"]
                 ctx["names"].update(c["data"]["names"])
                 ctx["last"].update(c["data"]["last"])
+        for k, v in ((store.get(self.conn, "ctx:known") or {}).get("data") or {}).items():
+            ctx["names"].setdefault(k, v)
         return ctx
 
     async def _sofa_team_events(self) -> list:
@@ -566,7 +624,21 @@ class Collector:
         if name == "sofascore":
             evs = await self._sofa_team_events()
             return sofascore.normalize_fixtures(evs, self._ctx("sofascore"))
-        return espn.normalize_fixtures(await self._espn_schedules(), self._ctx("espn"))
+        fixtures = espn.normalize_fixtures(await self._espn_schedules(), self._ctx("espn"))
+        self._number_fixtures(fixtures)
+        return fixtures
+
+    def _number_fixtures(self, fixtures: list) -> None:
+        """Матч, которого FotMob нам не давал (новый раунд кубка): без числового id его не видят онлайн, прогнозы
+        и напоминания. Даём свой постоянный номер — ESPN_ID_BASE + id ESPN — и запоминаем соответствие."""
+        with self.conn:
+            for f in fixtures:
+                eid = str(f["ids"].get("espn") or "")
+                if isinstance(f["id"], int) or not eid.isdigit():
+                    continue
+                f["id"] = config.ESPN_ID_BASE + int(eid)
+                f["ids"]["fotmob"] = f["id"]
+                store.map_set(self.conn, "match", "espn", eid, f["id"], f["ids"]["espn_league"])
 
     async def _tables_fallback(self, name):
         out = []
@@ -897,8 +969,10 @@ class Collector:
         for pid in self._squad_player_ids():
             if self._recent_fail(pid, now):
                 continue
-            row = self.conn.execute("SELECT fetched_at FROM snapshots WHERE key=?", (f"player:{pid}",)).fetchone()
-            if not row or now - row[0] >= config.PLAYER_INTERVAL:
+            row = self.conn.execute("SELECT fetched_at, source FROM snapshots WHERE key=?", (f"player:{pid}",)).fetchone()
+            # карточка, посчитанная нами, свежая всегда; FotMob вернулся — пора заменить её полной
+            own = bool(row) and row[1] == "own"
+            if not row or (self.fm.available() if own else now - row[0] >= config.PLAYER_INTERVAL):
                 out.append(pid)
         return out
 
@@ -962,6 +1036,10 @@ class Collector:
             if name == "fotmob":
                 await self._fill_goals(fid, m)
             now = time.time()
+            if name != "fotmob" and not (keep_fuller(prev, m, now) and prev["source"] == "fotmob"):
+                await self._enrich(fid, m)
+                if prev and m["status"]["finished"] and _score_state(prev["data"]) == _score_state(m):
+                    blend.fill(m, prev["data"], prev["source"])   # что добыли раньше — не теряем
             if keep_fuller(prev, m, now):
                 # завершённый матч, счёт и статус те же, а старый снимок полнее — его и оставляем
                 log.info("match %s: %s беднее снимка %s (%d < %d пунктов) — оставляю прежний", fid, name,
@@ -1063,7 +1141,108 @@ class Collector:
             slug = config.LEAGUES.get((info or {}).get("league"), {}).get("espn")
         if not slug:
             return None
-        return espn.normalize_match(await self.es.summary(slug, eid), self._ctx("espn", fid))
+        raw, ctx = await self.es.summary(slug, eid), self._ctx("espn", fid)
+        old = store.get(self.conn, f"ltc:{fid}")
+        if not old or old["source"] == "espn":     # ленту от FotMob у старых матчей не трогаем
+            feed = espn.normalize_commentary(raw, ctx)
+            if feed:
+                store.put(self.conn, f"ltc:{fid}", "espn", feed)
+        return espn.normalize_match(raw, ctx)
+
+    # ================= добавки к матчу: BSD и погода =================
+
+    async def _add(self, source: str, fid: str, part: str, ttl: float, fetch):
+        """Часть добавки с кэшем в памяти: не чаще раза в ttl; ошибка — прежние данные, если они были."""
+        key, now = (source, str(fid), part), time.time()
+        hit = self.adds.get(key)
+        if hit and now - hit[0] < ttl:
+            return hit[1]
+        try:
+            data = await fetch()
+        except SourceError:
+            if hit:
+                return hit[1]
+            raise
+        self.adds[key] = (now, data)
+        return data
+
+    async def _enrich(self, fid: str, m: dict) -> None:
+        """Счёт и события ждать не заставляем: на все добавки вместе — не больше ENRICH_TIMEOUT."""
+        async def safe(name, coro):
+            try:
+                return name, await asyncio.wait_for(coro, config.ENRICH_TIMEOUT)
+            except (SourceError, asyncio.TimeoutError) as e:
+                log.info("match %s: добавка %s: %s", fid, name, str(e)[:120] or type(e).__name__)
+            except Exception:
+                log.exception("match %s: добавка %s: ошибка (матч не трогаю)", fid, name)
+            return name, None
+
+        jobs = []
+        if self.bsd.available():
+            jobs.append(safe("bsd", self._bsd_blocks(fid, m)))
+        if self.meteo.available() and not m.get("weather") and weather.due(m.get("kickoff")):
+            jobs.append(safe("openmeteo", self._weather(fid, m)))
+        for name, got in await asyncio.gather(*jobs):
+            if name == "bsd":
+                blend.fill(m, got, "bsd")
+            elif got:
+                m["weather"] = got
+                m["mixed"] = {**(m.get("mixed") or {}), "weather": name}
+                m["available"] = compute_available(m)
+
+    async def _weather(self, fid: str, m: dict) -> dict | None:
+        v = m.get("venue") or {}
+        if not v.get("city"):
+            return None
+        city = v["city"].split(",")[0].strip()
+        country = v["country"].get("name") if isinstance(v.get("country"), dict) else v.get("country")
+        spot = await self._add("openmeteo", city, "place", 30 * 86400, lambda: self.meteo.place(city))
+        at = weather.pick_place(spot, country)
+        if not at:
+            return None
+        raw = await self._add("openmeteo", fid, "hourly", 3600, lambda: self.meteo.hourly(*at, m["kickoff"][:10]))
+        return weather.normalize(raw, m["kickoff"])
+
+    async def _bsd_team(self) -> str | None:
+        tid = store.from_fotmob(self.conn, "team", "bsd", config.TEAM_ID)
+        if not tid:
+            tid = bsd.pick_team(await self._add("bsd", "team", "search", 3600, lambda: self.bsd.teams("Real Madrid")))
+            if tid:
+                store.map_set(self.conn, "team", "bsd", tid, config.TEAM_ID)
+        return tid
+
+    async def _bsd_blocks(self, fid: str, m: dict) -> dict | None:
+        eid = store.from_fotmob(self.conn, "match", "bsd", fid)
+        if not eid:
+            tid = await self._bsd_team()
+            if not tid or not m.get("kickoff"):
+                return None
+            raw = await self._add("bsd", fid, "find", 1800, lambda: self.bsd.events(tid, *bsd.day_range(m["kickoff"])))
+            e = bsd.find_event(raw, tid, m["home"]["name"], m["away"]["name"], str(m["home"]["id"]) == str(config.TEAM_ID))
+            if not e:
+                return None
+            eid = e["id"]
+            store.map_set(self.conn, "match", "bsd", eid, fid, "date+teams")
+        st = m["status"]
+        # лимит — 7500 в сутки: в лайве около 5 запросов в минуту, вне матча — по одному кругу в полчаса
+        live, slow = (config.BSD_LIVE_INTERVAL, 300) if st["live"] else (900, 1800)
+        want = {"event": (slow, lambda: self.bsd.event(eid)), "lineups": (slow, lambda: self.bsd.part(eid, "lineups")),
+                "h2h": (86400, lambda: self.bsd.part(eid, "h2h"))}
+        if st["live"] or st["finished"]:
+            want["stats"] = (live, lambda: self.bsd.part(eid, "stats"))
+            want["player-stats"] = (live, lambda: self.bsd.part(eid, "player-stats"))
+        got = await asyncio.gather(*(self._add("bsd", fid, k, ttl, fn) for k, (ttl, fn) in want.items()),
+                                   return_exceptions=True)
+        b = {k: v for k, v in zip(want, got) if isinstance(v, dict)}
+        if not b:
+            raise next(e for e in got if isinstance(e, Exception))
+        rid = (b.get("event") or {}).get("referee_id")
+        if rid:
+            try:
+                b["referee"] = await self._add("bsd", f"ref{rid}", "referee", 86400, lambda: self.bsd.referee(rid))
+            except SourceError as e:
+                log.info("match %s: bsd: судья: %s", fid, e)
+        return bsd.normalize_match(b, self._ctx("bsd", fid))
 
     async def _match_livescore(self, fid, full):
         eid = await self._ls_id(fid)
@@ -1581,7 +1760,9 @@ def borrow_live_blocks(prev: dict | None, m: dict, now: float) -> list[str]:
     have, had = set(m.get("available") or []), set(old.get("available") or [])
     borrowed = {}
     for block in LIVE_BLOCKS:
-        if block in have or block not in had:
+        # карта ударов без xG карту с xG не вытесняет
+        poorer = block == "shotmap" and "shot_xg" in had and "shot_xg" not in have
+        if (block in have and not poorer) or block not in had:
             continue
         at = _block_at(prev, block)
         if now - at > config.LIVE_BORROW_MAX_AGE:

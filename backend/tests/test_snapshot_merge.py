@@ -84,7 +84,7 @@ def test_live_borrows_missing_blocks_from_recent_full():
     now = time.time()
     prev = _snap(_live(_fm()), 120)
     m = _live(_es())
-    assert not {"ratings", "xg", "momentum", "shotmap"} & set(m["available"])
+    assert not {"ratings", "xg", "momentum", "shot_xg"} & set(m["available"])
     got = borrow_live_blocks(prev, m, now)
     assert {"ratings", "xg", "momentum", "shotmap"} <= set(got)
     assert {"ratings", "xg", "momentum", "shotmap"} <= set(m["available"])

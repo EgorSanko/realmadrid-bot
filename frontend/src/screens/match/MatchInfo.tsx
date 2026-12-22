@@ -141,6 +141,11 @@ function StadiumCard({ st, w, dense }: { st: StadiumView; w: WeatherView | null;
               {w.text && <> · {w.text}</>}
             </p>
             {w.details && <p className="mi-weather__sub">{w.details}</p>}
+            {w.credit && (
+              <p className="mi-weather__sub">
+                {t('Погода:')} <a href={w.credit.url} target="_blank" rel="noreferrer">{w.credit.name}</a>
+              </p>
+            )}
           </div>
         </div>
       )}

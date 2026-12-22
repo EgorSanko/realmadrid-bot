@@ -128,6 +128,8 @@ export interface WeatherView {
   icon: WeatherIcon;
   /** «влажность 78% · облачность 92% · осадки 0 мм» */
   details: string;
+  /** подпись источника — условие Open-Meteo (CC BY 4.0) */
+  credit: { name: string; url: string } | null;
 }
 
 export function weatherView(m: ApiMatch): WeatherView | null {
@@ -142,7 +144,8 @@ export function weatherView(m: ApiMatch): WeatherView | null {
   ]
     .filter(Boolean)
     .join(' · ');
-  return { temp: `${Math.round(w.temp)} °C`, text: WEATHER_RU[key] ? t(WEATHER_RU[key]) : null, icon, details };
+  return { temp: `${Math.round(w.temp)} °C`, text: WEATHER_RU[key] ? t(WEATHER_RU[key]) : null, icon, details,
+    credit: w.source === 'openmeteo' ? { name: 'Open-Meteo', url: 'https://open-meteo.com/' } : null };
 }
 
 /* ---------- судья ---------- */

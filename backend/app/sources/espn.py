@@ -1,10 +1,12 @@
-"""ESPN — второй резерв (без ключа). Нет оценок, xG, карты ударов, давления и координат
-игроков на поле — эти поля отдаются пустыми, `available` это отражает."""
+"""ESPN (без ключа) — с 15.12.2026 основной источник: FotMob закрылся.
+Места на поле — по formationPlace (нумерация Opta), карта ударов — из ленты commentary (координаты сошлись
+с FotMob с точностью ~1% поля на 23 матчах). Нет оценок, xG и давления: их добирает app/blend.py."""
 import re
 
 from .. import config
-from ..model import (country_ref, venue as venue_ref, ctx_team, empty_match, event, finish_match, img_league, img_player, img_team, iso_utc,
-                     lineup_player, person, resolve_player, result_for, stat_list, status)
+from ..model import (venue as venue_ref, ctx_team, empty_match, event, finish_match, img_league, img_player, img_team, iso_utc,
+                     lineup_player, person, resolve_player, result_for, stat_list, status,
+                     country_ref, formation_layout)
 from .base import HttpxSource
 
 SITE = "https://site.api.espn.com/apis/site/v2/sports/soccer"
@@ -75,6 +77,179 @@ _STATS = {
     "totalClearance": "clearances", "saves": "saves", "foulsCommitted": "fouls", "offsides": "offsides",
     "yellowCards": "yellow_cards", "redCards": "red_cards",
 }
+
+
+# «точных (процент)»: (точные, всего) → показатель каталога
+_ACCURACY = {"accuratePasses": "totalPasses", "accurateLongBalls": "totalLongBalls", "accurateCrosses": "totalCrosses"}
+
+# места Opta по линиям, в линии — справа налево (как x у FotMob); сверено со снимками FotMob
+_SLOTS = {
+    "4-4-2": ((2, 5, 6, 3), (7, 4, 8, 11), (10, 9)),
+    "4-2-3-1": ((2, 5, 6, 3), (8, 4), (7, 10, 11), (9,)),
+    "4-3-3": ((2, 5, 6, 3), (7, 4, 8), (10, 9, 11)),
+    "4-5-1": ((2, 5, 6, 3), (7, 4, 10, 8, 11), (9,)),
+    "4-1-4-1": ((2, 5, 6, 3), (4,), (7, 8, 10, 11), (9,)),
+    "3-5-2": ((6, 5, 4), (2, 7, 11, 8, 3), (10, 9)),
+    "5-3-2": ((2, 6, 5, 4, 3), (7, 8, 11), (10, 9)),
+    "3-4-3": ((6, 5, 4), (2, 7, 8, 3), (10, 9, 11)),
+    "3-4-2-1": ((6, 5, 4), (2, 7, 8, 3), (10, 11), (9,)),
+}
+
+
+def _depth(abbr: str) -> float:
+    a = abbr.split("-")[0]
+    if a in ("G", "GK"):
+        return 0
+    if a in ("LB", "RB", "CD", "CB", "SW", "D"):
+        return 1
+    if a in ("LWB", "RWB"):
+        return 1.5
+    if a == "DM":
+        return 2
+    if a in ("CM", "M"):
+        return 3
+    if a in ("LM", "RM"):
+        return 3.5
+    if a.startswith("AM"):
+        return 4
+    return 5
+
+
+def _lateral(abbr: str) -> int:
+    """Справа (−1) налево (+1), как x у FotMob."""
+    if abbr.endswith("-R") or (abbr[:1] == "R" and "-" not in abbr):
+        return -2 if abbr[:1] == "R" else -1
+    if abbr.endswith("-L") or (abbr[:1] == "L" and "-" not in abbr):
+        return 2 if abbr[:1] == "L" else 1
+    return 0
+
+
+def positions(formation: str | None, starters: list[dict]) -> dict:
+    """{formationPlace: (x, y)}. Схемы нет в таблице — расставляем по амплуа (CD-L, RM, AM…)."""
+    spots = formation_layout(formation, len(starters))
+    by_place = {int(x.get("formationPlace") or 0): x for x in starters}
+    if not spots or len(starters) != 11 or set(by_place) != set(range(1, 12)):
+        return {}
+    lines = _SLOTS.get(formation)
+    if lines:
+        order = [1, *(n for ln in lines for n in ln)]
+    else:
+        abbr = {n: str((x.get("position") or {}).get("abbreviation") or "") for n, x in by_place.items()}
+        rest = sorted((n for n in by_place if n != 1), key=lambda n: _depth(abbr[n]))
+        order = [1]
+        for size in (int(k) for k in formation.split("-")):
+            order += sorted(rest[:size], key=lambda n: _lateral(abbr[n]))
+            rest = rest[size:]
+    return dict(zip(order, spots))
+
+
+_SHOT_TYPES = {"shot-on-target": "saved", "shot-blocked": "blocked", "shot-off-target": "miss",
+               "shot-hit-woodwork": "post", "penalty---scored": "goal", "penalty---saved": "saved",
+               "penalty---missed": "miss"}
+
+
+def _shot_outcome(ty: str) -> str | None:
+    return _SHOT_TYPES.get(ty) or ("goal" if ty == "goal" or ty.startswith("goal---") else None)
+
+
+def _plays(raw: dict):
+    for c in raw.get("commentary") or []:
+        p = c.get("play") or {}
+        yield c, p, ((p.get("type") or {}).get("type") or "").lower()
+
+
+def _shots(raw: dict, side_by_name: dict, ctx: dict) -> list:
+    out = []
+    for c, p, ty in _plays(raw):
+        outcome = _shot_outcome(ty)
+        side = side_by_name.get((p.get("team") or {}).get("displayName"))
+        per = (p.get("period") or {}).get("number")
+        x, y = p.get("fieldPositionX"), p.get("fieldPositionY")
+        if not outcome or not side or x is None or y is None or (per or 0) > 4:   # 5 — серия пенальти
+            continue
+        mi, add = _clock((p.get("clock") or {}).get("displayValue"))
+        name = ((p.get("participants") or [{}])[0].get("athlete") or {}).get("displayName")
+        text = (p.get("text") or c.get("text") or "").lower()
+        out.append({
+            "x": x, "y": y, "minute": mi, "added": add, "side": side,
+            "player": person(name=name, fotmob_id=resolve_player(ctx, side, None, name)),
+            "outcome": outcome, "own_goal": False, "xg": None, "xgot": None,
+            "situation": "Penalty" if ty.startswith("penalty") else "FreeKick" if "free kick" in text or ty.endswith("free-kick")
+            else "FromCorner" if "following a corner" in text else "FastBreak" if "fast break" in text else "RegularPlay",
+            "body": "LeftFoot" if "left footed" in text else "RightFoot" if "right footed" in text
+            else "Header" if "header" in text else None,
+            "period": {1: "FirstHalf", 2: "SecondHalf"}.get(per),
+        })
+    return out
+
+
+# лента: тип ESPN → (тип записи у нас, русский шаблон)
+_LINES = {
+    "goal": ("goal", "Гол! {p}{a}"), "penalty---scored": ("penalty_goal", "Гол с пенальти! {p}"),
+    "own-goal": ("own_goal", "Автогол: {p}"),
+    "penalty---saved": ("penalty_saved", "Вратарь отбил пенальти: бил {p}"),
+    "penalty---missed": ("penalty_missed", "Не забил пенальти {p}"),
+    "yellow-card": ("yellow", "Жёлтая карточка: {p}"), "red-card": ("red", "Красная карточка: {p}"),
+    "substitution": ("sub", "Замена: вышел {p}, ушёл {q}"),
+    "shot-on-target": ("chance", "Удар в створ, вратарь на месте: {p}{a}"),
+    "shot-off-target": ("chance", "Удар мимо: {p}{a}"), "shot-blocked": ("chance", "Удар заблокирован: {p}{a}"),
+    "shot-hit-woodwork": ("chance", "Штанга или перекладина! {p}{a}"),
+    "corner-awarded": ("comment", "Угловой: {t}"), "foul": ("comment", "Фол: {p}"), "offside": ("comment", "Офсайд: {t}"),
+    "handball": ("comment", "Игра рукой: {p}"), "start-delay": ("comment", "Игра остановлена"),
+    "end-delay": ("comment", "Игра возобновлена"), "kickoff": ("comment", "Матч начался"),
+    "halftime": ("summary", "Первый тайм окончен"), "start-2nd-half": ("comment", "Начался второй тайм"),
+    "end-regular-time": ("summary", "Основное время истекло"),
+}
+
+
+_ADDED = re.compile(r"announced (\d+) minutes? of added time")
+_PLAIN = (("lineups are announced", "Составы объявлены, команды разминаются"), ("first half begins", "Первый тайм начался"),
+          ("second half begins", "Второй тайм начался"), ("first half ends", "Первый тайм окончен"),
+          ("second half ends", "Второй тайм окончен"), ("match ends", "Матч окончен"))
+
+
+def _plain_ru(text: str) -> str | None:
+    m = _ADDED.search(text)
+    if m:
+        return f"Добавлено минут: {m.group(1)}"
+    return next((ru for en, ru in _PLAIN if text.lower().startswith(en)), None)
+
+
+def normalize_commentary(raw: dict, ctx: dict | None = None) -> dict | None:
+    """Лента матча, новые записи первыми. text — оригинал, text_ru — по типу события: имена не искажены,
+    чего шаблон не знает (VAR, отмены) — остаётся только оригинал."""
+    side_by_name = _sides_by_name(raw)
+    items = []
+    for c, p, ty in _plays(raw):
+        text = str(c.get("text") or "").strip()
+        if not text:
+            continue
+        kind, tpl = _LINES.get(ty) or (_LINES["goal"] if ty.startswith("goal---") else
+                                       ("var", None) if ty.startswith("var") else ("comment", None))
+        if kind == "yellow" and "second yellow" in text.lower():
+            kind, tpl = "second_yellow", "Вторая жёлтая и удаление: {p}"
+        names = [n for n in ((x.get("athlete") or {}).get("displayName") for x in p.get("participants") or []) if n]
+        team = (p.get("team") or {}).get("displayName")
+        ru = None
+        if tpl and not ("{p}" in tpl and not names) and not ("{q}" in tpl and len(names) < 2) and not ("{t}" in tpl and not team):
+            helped = f" (передача: {names[1]})" if len(names) > 1 else ""
+            ru = tpl.format(p=names[0] if names else "", q=names[1] if len(names) > 1 else "", a=helped, t=team)
+        else:
+            ru = _plain_ru(text)
+        mi, add = _clock((c.get("time") or {}).get("displayValue"))
+        side = side_by_name.get(team)
+        items.append({
+            "id": str(p.get("id") or f"s{c.get('sequence')}"), "minute": mi, "added": add, "type": kind,
+            "side": side if kind not in ("comment", "summary") else None, "text": text[:2000], "text_ru": ru,
+            "players": [person(name=n, fotmob_id=resolve_player(ctx, side, None, n)) for n in names[:2]],
+        })
+    items = list({i["id"]: i for i in items}.values())[::-1][:400]
+    return {"lang": "en", "items": items, "updated": None} if items else None
+
+
+def _sides_by_name(raw: dict) -> dict:
+    comp = ((raw.get("header") or {}).get("competitions") or [{}])[0]
+    return {(c.get("team") or {}).get("displayName"): c.get("homeAway") for c in comp.get("competitors") or []}
 
 
 def normalize_match(raw: dict, ctx: dict | None = None) -> dict:
@@ -156,15 +331,18 @@ def normalize_match(raw: dict, ctx: dict | None = None) -> dict:
             if key not in ("home", "away"):
                 continue
 
+            roster = r.get("roster") or []
+            spots = positions(r.get("formation"), [x for x in roster if x.get("starter")])
+
             def pl(x):
                 a = x.get("athlete") or {}
+                px, py = spots.get(int(x.get("formationPlace") or 0), (None, None)) if x.get("starter") else (None, None)
                 name = a.get("displayName")
                 return lineup_player(
                     name, x.get("jersey"), fotmob_id=resolve_player(ctx, key, x.get("jersey"), name),
-                    position=((x.get("position") or {}).get("abbreviation")), rating=None, x=None, y=None,
+                    position=((x.get("position") or {}).get("abbreviation")), rating=None, x=px, y=py,
                     captain=False, sub_in=subs_in.get(name), sub_out=subs_out.get(name), source_id=a.get("id"))
 
-            roster = r.get("roster") or []
             m["lineups"][key] = {
                 "team_id": m[key]["id"], "formation": r.get("formation"), "rating": None, "coach": None,
                 "starters": [pl(x) for x in sorted((x for x in roster if x.get("starter")),
@@ -186,7 +364,11 @@ def normalize_match(raw: dict, ctx: dict | None = None) -> dict:
         for src, our in _STATS.items():
             if src in by_side["home"] or src in by_side["away"]:
                 pairs[our] = (by_side["home"].get(src), by_side["away"].get(src))
-        st = stat_list(pairs)
+        pcts = {_STATS[ok]: tuple(_percent(by_side[s].get(ok), by_side[s].get(total)) for s in ("home", "away"))
+                for ok, total in _ACCURACY.items()}
+        m["shots"] = _shots(raw, _sides_by_name(raw), ctx)
+        pairs.update(_shot_stats(m["shots"], pairs.get("shots_total")))
+        st = stat_list(pairs, pcts)
         m["stats"] = {"all": st, "first_half": [], "second_half": []} if st else None
 
     form = {}
@@ -200,6 +382,28 @@ def normalize_match(raw: dict, ctx: dict | None = None) -> dict:
     if len(form) == 2:
         m["form"] = form
     return finish_match(m, "espn")
+
+
+def _percent(part, total) -> int | None:
+    a, b = _score(part), _score(total)
+    return round(100 * a / b) if a is not None and b else None
+
+
+def _shot_stats(shots: list, total) -> dict:
+    """Мимо, штанги, из штрафной — считаем по ленте, только если она полная (совпала с общим числом ударов)."""
+    n = {s: [x for x in shots if x["side"] == s] for s in ("home", "away")}
+    if not shots or not total or any(_score(t) != len(n[s]) for s, t in zip(("home", "away"), total)):
+        return {}
+
+    def count(ok):
+        return tuple(sum(1 for x in n[s] if ok(x)) for s in ("home", "away"))
+
+    def inside(x):
+        return x["x"] >= 84 and 21 <= x["y"] <= 79
+
+    return {"shots_off_target": count(lambda x: x["outcome"] == "miss"),
+            "shots_woodwork": count(lambda x: x["outcome"] == "post"),
+            "shots_inside_box": count(inside), "shots_outside_box": count(lambda x: not inside(x))}
 
 
 def normalize_fixtures(schedules: dict[str, list[dict]], ctx: dict | None = None) -> list:
@@ -293,8 +497,9 @@ def normalize_team(raw: dict, ctx: dict | None = None) -> dict:
         inj = a.get("injuries") or []
         squad[line].append({
             "id": fm, "name": name, "number": _score(a.get("jersey")), "position": (a.get("position") or {}).get("abbreviation"),
-            "age": a.get("age"), "birth": (a.get("dateOfBirth") or "")[:10] or None, "height": None,
-            "country": {"code": None, "name": a.get("citizenship"), "flag": None},
+            "age": a.get("age"), "birth": (a.get("dateOfBirth") or "")[:10] or None, "height": round(a["height"] * 2.54) if a.get("height") else None,
+            "country": country_ref((a.get("citizenshipCountry") or {}).get("abbreviation"), a.get("citizenship"))
+            or {"code": None, "name": a.get("citizenship"), "flag": None},
             "photo": img_player(fm), "rating": None, "goals": None, "assists": None, "yellow": None, "red": None,
             "value_eur": None, "injured": bool(inj),
         })
@@ -307,4 +512,5 @@ def normalize_team(raw: dict, ctx: dict | None = None) -> dict:
         avail.append("injuries")
     return {"team": {"id": config.TEAM_ID, "name": "Real Madrid", "logo": img_team(config.TEAM_ID)},
             "venue": None, "coach": None, "squad": squad, "injuries": injuries, "leaders": None, "transfers": None,
-            "source": "espn", "available": avail}
+            "source": "espn", "available": avail,
+            "_coaches": [c.get("lastName") for c in raw.get("coach") or [] if c.get("lastName")]}

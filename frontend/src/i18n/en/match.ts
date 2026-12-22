@@ -281,6 +281,7 @@ const en: Record<string, string> = {
   'Режим трансляции': 'Commentary mode',
   'Ключевое': 'Key events',
   'Все комментарии (EN)': 'Full commentary',
+  'Все комментарии': 'Full commentary',
   'Какие события показать': 'Which events to show',
   'вторая жёлтая — удаление': 'second yellow — sent off',
   'удаление': 'sent off',
@@ -290,6 +291,8 @@ const en: Record<string, string> = {
   'Комментариев пока нет': 'No commentary yet',
   'Попробуем снова через минуту': 'We’ll try again in a minute',
   'Текст: Opta via FotMob, на английском': 'Text: Opta via FotMob',
+  'Текст: ESPN': 'Text: ESPN',
+  'Погода:': 'Weather:',
   'свернуть': 'show less',
   'ещё': 'more',
 

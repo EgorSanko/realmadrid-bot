@@ -7,7 +7,7 @@ import { cached, prefetch } from '../lib/cache';
 
 export type MatchState = 'scheduled' | 'live' | 'halftime' | 'finished' | 'postponed' | 'cancelled' | 'abandoned';
 export type Side = 'home' | 'away';
-export type SourceName = 'fotmob' | 'sofascore' | 'espn' | 'livescore';
+export type SourceName = 'fotmob' | 'sofascore' | 'espn' | 'livescore' | 'bsd' | 'openmeteo';
 
 export type AvailableKey =
   | 'events' | 'assists' | 'lineups' | 'lineup_positions' | 'ratings' | 'stats' | 'stats_periods'
@@ -147,6 +147,7 @@ export interface ApiWeather {
   precip: number | null;
   icon: number | null;
   at: string | null;
+  source?: SourceName;
 }
 
 export interface ApiRefScale {
