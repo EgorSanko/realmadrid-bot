@@ -231,6 +231,8 @@ export interface ShotMapProps {
   ariaLabel?: string;
   /** легенда под картой */
   legend?: boolean;
+  /** размер точки — xG; false — источник xG не дал, точки одинаковые */
+  sized?: boolean;
   className?: string;
 }
 
@@ -253,7 +255,7 @@ export function shotSummary(shots: Shot[]): string {
 }
 
 /** Карта ударов по половине поля; размер точки — xG, гол залит золотом. */
-export function ShotMap({ shots, ariaLabel = t('Карта ударов'), legend = true, className }: ShotMapProps) {
+export function ShotMap({ shots, ariaLabel = t('Карта ударов'), legend = true, sized = true, className }: ShotMapProps) {
   // голы рисуем последними, чтобы были сверху
   const order = [...shots].sort((a, b) => Number(a.outcome === 'goal') - Number(b.outcome === 'goal'));
   // в кадре удары падают на карту по очереди, голы — последними и с отскоком
@@ -272,7 +274,7 @@ export function ShotMap({ shots, ariaLabel = t('Карта ударов'), legen
         {order.map((s, i) => {
           const cx0 = Math.min(SM_W - 1, Math.max(1, smX(s.y)));
           const cy0 = Math.min(SM_H - 1, Math.max(1, smY(s.x)));
-          const r = shotR(s.xg);
+          const r = sized ? shotR(s.xg) : 5.5;
           return s.outcome === 'goal' ? (
             <circle key={i} className="ui-shot ui-shot--goal" style={{ '--d': `${Math.round(i * step)}ms` } as CSSProperties} cx={cx0.toFixed(1)} cy={cy0.toFixed(1)} r={r.toFixed(1)} fill="#D4AF37" stroke="#06070B" strokeWidth="1" />
           ) : (
@@ -290,7 +292,7 @@ export function ShotMap({ shots, ariaLabel = t('Карта ударов'), legen
             <span className="ui-shots__ring" aria-hidden="true" />
             {t('мимо / отбит')}
           </span>
-          <span>{t('размер — xG')}</span>
+          {sized && <span>{t('размер — xG')}</span>}
         </div>
       )}
     </div>

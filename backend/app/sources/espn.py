@@ -145,7 +145,7 @@ def positions(formation: str | None, starters: list[dict]) -> dict:
 
 _SHOT_TYPES = {"shot-on-target": "saved", "shot-blocked": "blocked", "shot-off-target": "miss",
                "shot-hit-woodwork": "post", "penalty---scored": "goal", "penalty---saved": "saved",
-               "penalty---missed": "miss"}
+               "penalty---missed": "miss", "penalty---hit-woodwork": "post"}
 
 
 def _shot_outcome(ty: str) -> str | None:
@@ -189,6 +189,7 @@ _LINES = {
     "own-goal": ("own_goal", "Автогол: {p}"),
     "penalty---saved": ("penalty_saved", "Вратарь отбил пенальти: бил {p}"),
     "penalty---missed": ("penalty_missed", "Не забил пенальти {p}"),
+    "penalty---hit-woodwork": ("penalty_missed", "Пенальти в штангу или перекладину: бил {p}"),
     "yellow-card": ("yellow", "Жёлтая карточка: {p}"), "red-card": ("red", "Красная карточка: {p}"),
     "substitution": ("sub", "Замена: вышел {p}, ушёл {q}"),
     "shot-on-target": ("chance", "Удар в створ, вратарь на месте: {p}{a}"),
@@ -208,10 +209,23 @@ _PLAIN = (("lineups are announced", "Составы объявлены, кома
           ("second half ends", "Второй тайм окончен"), ("match ends", "Матч окончен"))
 
 
+_WHO = ((re.compile(r"^(\w.*?) \([^)]*\) wins a free kick"), "Заработал штрафной: {}"),
+        (re.compile(r"^Foul by (.+?) \("), "Фол: {}"), (re.compile(r"^Penalty conceded by (.+?) \("), "Привёз пенальти: {}"),
+        (re.compile(r"^VAR Decision: No Goal"), "VAR: гол отменён"), (re.compile(r"^GOAL OVERTURNED BY VAR: (.+?) \("), "VAR отменил гол: {}"),
+        (re.compile(r"^VAR Decision: Goal .*\((.+?)\)"), "VAR: гол засчитан ({})"),
+        (re.compile(r"^VAR Decision: No Penalty (.+?)\.?$"), "VAR: пенальти не будет ({})"),
+        (re.compile(r"^VAR Decision: Penalty (.+?)\.?$"), "VAR: пенальти ({})"),
+        (re.compile(r"^VAR Decision: Card upgraded (.+?) \("), "VAR: карточка стала строже — {}"))
+
+
 def _plain_ru(text: str) -> str | None:
     m = _ADDED.search(text)
     if m:
         return f"Добавлено минут: {m.group(1)}"
+    for rx, ru in _WHO:
+        m = rx.search(text)
+        if m:
+            return ru.format(*m.groups())
     return next((ru for en, ru in _PLAIN if text.lower().startswith(en)), None)
 
 

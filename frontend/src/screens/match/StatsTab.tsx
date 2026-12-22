@@ -29,7 +29,7 @@ export function StatsTab({ match, phase, desk }: { match: ApiMatch; phase: Phase
         <h2 className="mt-h2">{rs === 'home' && match.home.id !== 8633 && match.away.id !== 8633 ? t('Удары: {team}', { team: shots.team }) : t('Удары Реала')}</h2>
         <span className="mt-muted mt-small">{shots.summary}</span>
       </div>
-      <ShotMap shots={shots.shots} ariaLabel={t('Карта ударов: {team} по воротам {opponent}', { team: shots.team, opponent: shots.opponent })} />
+      <ShotMap shots={shots.shots} sized={shots.sized} ariaLabel={t('Карта ударов: {team} по воротам {opponent}', { team: shots.team, opponent: shots.opponent })} />
     </Card>
   );
 

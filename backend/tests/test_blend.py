@@ -60,6 +60,12 @@ def test_espn_commentary_ru_and_original():
     goal = next(i for i in d["items"] if i["type"] == "goal")
     assert goal["text_ru"].startswith("Гол! ") and goal["text"].startswith("Goal!") and goal["side"]
     assert espn.normalize_commentary({"commentary": []}) is None
+    for en, ru in (("Jude Bellingham (Real Madrid) wins a free kick on the left wing.", "Заработал штрафной: Jude Bellingham"),
+                   ("VAR Decision: No Goal Real Betis 1-0 Real Madrid.", "VAR: гол отменён"),
+                   ("VAR Decision: Goal Roma 3-2 Real Madrid (Carlos Espí).", "VAR: гол засчитан (Carlos Espí)"),
+                   ("VAR Decision: No Penalty Real Madrid.", "VAR: пенальти не будет (Real Madrid)"),
+                   ("Something new happened.", None)):
+        assert espn._plain_ru(en) == ru
 
 
 # ---------- смешивание ----------

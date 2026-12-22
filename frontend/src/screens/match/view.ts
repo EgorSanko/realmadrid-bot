@@ -850,6 +850,8 @@ export function statsView(m: ApiMatch, period: PeriodKey): Array<{ title: string
 /* ---------- удары и давление ---------- */
 
 export interface ShotsView {
+  /** у ударов есть xG */
+  sized: boolean;
   shots: Shot[];
   summary: string;
   team: string;
@@ -877,6 +879,7 @@ export function shotsView(m: ApiMatch, side: Side = realSide(m)): ShotsView | nu
   const xg = statXg ?? own.reduce((sum, s) => sum + (s.xg ?? 0), 0);
   return {
     shots,
+    sized: withXg,
     summary: withXg ? `${words} · xG ${xg.toFixed(2)}` : words,
     team: m[side].name ?? '',
     opponent: m[other(side)].name ?? '',
