@@ -174,6 +174,9 @@ def enrich_team(team: dict, matches: list[dict], cards: dict[int, dict]) -> dict
         coach = m["lineups"][m["_us"]].get("coach")
         if coach and coach.get("name"):
             # тренер из последнего состава — только если ESPN сейчас тоже называет его
+            if not coach.get("id"):      # BSD даёт только имя — id (и фото) из прежних составов
+                same = (x["lineups"][x["_us"]].get("coach") or {} for x in reversed(matches))
+                coach = next((c for c in same if c.get("id") and name_key(c.get("name")) == name_key(coach["name"])), coach)
             if name_key(coach["name"].split()[-1]) in {name_key(x) for x in team.get("_coaches") or []}:
                 team["coach"] = {"id": coach.get("id"), "name": coach["name"], "photo": img_player(coach.get("id")), "country": None}
             break

@@ -233,14 +233,18 @@ function RefScale({ title, s }: { title: string; s: RefScaleView }) {
           <b>{s.value}</b> / {t('матч')}
         </span>
       </div>
-      <div className={cx('mi-bar', s.level === 'above' && 'mi-bar--hot')} aria-hidden="true">
-        <span className="mi-bar__fill" style={{ width: `${s.fill}%` }} />
-        {s.avgFill != null && <span className="mi-bar__avg" style={{ left: `${s.avgFill}%` }} />}
-      </div>
-      <div className="mi-scale__row mi-scale__row--sub">
-        <span>{s.avg ? t('в среднем по лиге {avg}', { avg: s.avg }) : ''}</span>
-        {s.label && <span className={cx('mi-level', s.level && `mi-level--${s.level}`)}>{s.label}</span>}
-      </div>
+      {s.fill != null && (
+        <>
+          <div className={cx('mi-bar', s.level === 'above' && 'mi-bar--hot')} aria-hidden="true">
+            <span className="mi-bar__fill" style={{ width: `${s.fill}%` }} />
+            {s.avgFill != null && <span className="mi-bar__avg" style={{ left: `${s.avgFill}%` }} />}
+          </div>
+          <div className="mi-scale__row mi-scale__row--sub">
+            <span>{s.avg ? t('в среднем по лиге {avg}', { avg: s.avg }) : ''}</span>
+            {s.label && <span className={cx('mi-level', s.level && `mi-level--${s.level}`)}>{s.label}</span>}
+          </div>
+        </>
+      )}
     </div>
   );
 }

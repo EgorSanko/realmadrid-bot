@@ -93,6 +93,8 @@ def fill(m: dict, other: dict | None, source: str) -> list[str]:
             for k in ("coach", "unavailable", "rating"):
                 if not mine.get(k) and src.get(k):
                     mine[k] = src[k]
+        if mine and mine.get("unavailable"):      # список травм обновляют и после матча: кто был в заявке — не «не играл»
+            mine["unavailable"] = [u for u in mine["unavailable"] if not find_player(_players(mine), u)]
     m["stats"], added = merge_stats(m.get("stats"), other.get("stats"))
     if added:
         got.append("stats")

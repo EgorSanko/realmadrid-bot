@@ -85,6 +85,24 @@ def test_fill_takes_only_missing_blocks_and_never_score():
     assert blend.fill(m, o, "bsd") == []
 
 
+def test_players_from_squad_are_not_unavailable():
+    m, o = _es(), _fm()
+    played = m["lineups"]["home"]["starters"][0]
+    o["lineups"]["home"]["unavailable"] = [{"id": None, "name": played["name"]}, {"id": 5, "name": "Nobody Known"}]
+    m["lineups"]["home"]["unavailable"] = []
+    blend.fill(m, o, "bsd")
+    assert [u["name"] for u in m["lineups"]["home"]["unavailable"]] == ["Nobody Known"]
+
+
+def test_coach_photo_from_older_match(own_db):
+    ms = own_stats.load_matches(own_db)
+    old = ms[0]["lineups"][ms[0]["_us"]]["coach"]
+    new = json.loads(json.dumps(ms[0]))
+    new["lineups"][new["_us"]]["coach"] = {"id": None, "name": old["name"]}
+    team = {"squad": {}, "available": [], "_coaches": [old["name"].split()[-1]]}
+    assert own_stats.enrich_team(team, [ms[0], new], {})["coach"]["id"] == old["id"]
+
+
 def test_ratings_not_given_to_wrong_player():
     pool = [{"id": 1, "name": "Pedro Silva", "number": 7}, {"id": 2, "name": "João Silva", "number": 8}]
     assert blend.find_player(pool, {"id": None, "name": "Bernardo Silva", "number": 20}) is None
