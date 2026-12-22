@@ -1,4 +1,4 @@
-import { Suspense, lazy, useMemo, type ReactNode } from 'react';
+import { Suspense, useMemo, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { StreamBlock } from '../../components/StreamBlock';
 import type { ApiFixtures, ApiTables } from '../../lib/api';
@@ -14,9 +14,8 @@ import { LeagueTableMini } from '../LeagueTable';
 import { NewsCards, VideoGrid, splitByImage } from '../media/DeskMedia';
 import { HighlightLink } from '../media/MediaParts';
 import type { NewsResponse, VideosResponse } from '../media/mediaData';
+import { HomePredict } from '../predict/homePredictLazy';
 import './homeDesk.css';
-
-const HomePredict = lazy(() => import('../predict/HomePredict'));
 
 const fixturesPoll = (d: ApiFixtures | null) => (d?.matches?.some((m) => m.status?.live) ? 15_000 : 60_000);
 const tablesPoll = () => 5 * 60_000;

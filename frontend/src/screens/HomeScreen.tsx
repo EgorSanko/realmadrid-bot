@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { StreamBlock } from '../components/StreamBlock';
 import type { ApiHome } from '../lib/api';
@@ -28,9 +28,8 @@ import { HomeDesk } from './home/HomeDesk';
 import { RoundStrip } from './match/ExtraCards';
 import { RecentResults } from './home/RecentResults';
 import { LatestNews } from './media/LatestNews';
+import { HomePredict } from './predict/homePredictLazy';
 import './screens.css';
-
-const HomePredict = lazy(() => import('./predict/HomePredict'));
 
 /** Тик раз в минуту — для подписи «обновлено N мин назад» и смены «только что сыгран» → «ближайший». */
 function useNow(stepMs = 60_000): number {

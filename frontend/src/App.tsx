@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useLayoutEffect, useRef, type ComponentType } from 'react';
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router';
 import { BottomNav } from './components/BottomNav';
 import { GoalLayer } from './components/GoalLayer';
@@ -13,6 +13,7 @@ import { useDesktop } from './lib/shell';
 import { rememberRects } from './lib/flipOrigin';
 import { prefetchMatch } from './api/match';
 import { IDLE_PATHS, matchIdOf, warm } from './lib/prefetch';
+import { preloadable } from './lib/preloadable';
 import { reducedMotion } from './lib/motion';
 import { SECTIONS, sectionActive } from './sections';
 import HomeScreen from './screens/HomeScreen';
@@ -29,24 +30,6 @@ const chunks = {
   quiz: () => import('./screens/games/QuizScreen'),
   penalty: () => import('./screens/games/PenaltyScreen'),
 };
-
-/**
- * lazy() с подгрузкой заранее: пока чанк не загружен — обычный lazy (Suspense), после загрузки
- * экран рисуется сразу. Простой lazy даже по готовому чанку показывает пустой fallback минимум ~300 мс.
- */
-function preloadable<P extends object>(load: () => Promise<{ default: ComponentType<P> }>) {
-  let Ready: ComponentType<P> | null = null;
-  const get = () =>
-    load().then((m) => {
-      Ready = m.default;
-      return m;
-    });
-  const Lazy = lazy(get);
-  function Screen(props: P) {
-    return Ready ? <Ready {...props} /> : <Lazy {...props} />;
-  }
-  return Object.assign(Screen, { preload: get });
-}
 
 function usePreloadScreens() {
   useEffect(() => {

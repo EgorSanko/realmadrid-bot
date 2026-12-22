@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AuthFetchError, authFetch, useAuth } from '../../lib/auth';
 import { cacheGet, cachePut } from '../../lib/cache';
-import { withLang } from '../../lib/i18n';
 import { useRefreshBump } from '../../lib/refresh';
+import { authedKey, takeWarm } from '../../lib/warmAuthed';
 import type { MatchesResponse, PredictionView } from '../../lib/predict';
 
 export type Load<T> =
@@ -12,8 +12,6 @@ export type Load<T> =
 
 const LIVE_POLL_MS = 45_000;
 
-const authedKey = (who: string | number, path: string) => `auth:${who}:${withLang(path)}`;
-
 /**
  * GET с входом (заголовки — lib/auth). Ждёт, пока станет ясно, вошёл ли пользователь, и перечитывает
  * при входе/выходе. Повторная загрузка не сбрасывает уже показанные данные.
@@ -22,8 +20,7 @@ const authedKey = (who: string | number, path: string) => `auth:${who}:${withLan
  */
 export function useAuthedGet<T>(path: string | null, deps: unknown[] = []): [Load<T>, () => void, (f: (d: T) => T) => void] {
   const auth = useAuth();
-  const who = auth.status === 'user' ? auth.user?.id ?? 0 : auth.status;
-  const key = path != null && auth.status !== 'loading' ? authedKey(who, path) : null;
+  const key = path != null ? authedKey(auth, path) : null;
   const [state, setState] = useState<Load<T>>(() => {
     const hit = key ? cacheGet<T>(key) : null;
     return hit ? { kind: 'ok', data: hit.data } : { kind: 'loading' };
@@ -39,9 +36,13 @@ export function useAuthedGet<T>(path: string | null, deps: unknown[] = []): [Loa
     // другой адрес (вкладка рейтинга, лига) — что знаем о нём, показываем сразу
     const hit = cacheGet<T>(key);
     if (hit) setState({ kind: 'ok', data: hit.data });
-    authFetch<T>(path, { signal: ctl.signal })
+    const load = () => authFetch<T>(path, { signal: ctl.signal });
+    // запрос, ушедший ещё на заставке (главная), — не повторяем; не удался — обычный
+    (takeWarm<T>(key)?.catch(load) ?? load())
       .then((data) => {
         cachePut(key, data);
+        // заранее отправленный запрос не отменяется: пока он летел, пользователь мог войти или выйти
+        if (ctl.signal.aborted) return;
         setState({ kind: 'ok', data });
       })
       .catch((e: Error) => {
@@ -79,8 +80,16 @@ export function usePredictMatches() {
   reloadRef.current = reload;
   useEffect(() => {
     if (!live) return;
-    const t = window.setInterval(() => reloadRef.current(), LIVE_POLL_MS);
-    return () => window.clearInterval(t);
+    // пока вкладка скрыта — не опрашиваем, при возврате — сразу (как lib/usePoll)
+    const tick = () => {
+      if (document.visibilityState === 'visible') reloadRef.current();
+    };
+    const t = window.setInterval(tick, LIVE_POLL_MS);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      window.clearInterval(t);
+      document.removeEventListener('visibilitychange', tick);
+    };
   }, [live]);
   const setMyPrediction = useCallback(
     (p: PredictionView) => patch((d) => (d.next ? { ...d, next: { ...d.next, my_prediction: p } } : d)),
