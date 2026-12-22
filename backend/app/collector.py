@@ -66,6 +66,7 @@ class Collector:
         self.bsd = bsd.BSD()
         self.meteo = weather.OpenMeteo()
         self.adds: dict[tuple, tuple] = {}        # (источник, id, часть) → (когда, данные)
+        self.adding: dict[tuple, asyncio.Task] = {}   # то же, что качается прямо сейчас
         self.sources = {"fotmob": self.fm, "sofascore": self.ss, "espn": self.es, "livescore": self.ls}
         self.match_due: dict[str, float] = {}     # id → когда обновлять
         self.match_cycle: dict[str, int] = {}     # счётчик циклов (для «лёгких» запросов SofaScore/LiveScore)
@@ -114,6 +115,9 @@ class Collector:
         self._demand_failed: dict[str, float] = {}
 
     async def close(self):
+        for t in list(self.adding.values()):
+            t.cancel()
+        await asyncio.gather(*self.adding.values(), return_exceptions=True)
         for s in (*self.sources.values(), *self.media.values(), self.fx, self.tr, self.bsd, self.meteo):
             await s.close()
         for task in (self._avatar_task, self._bot_task, self._crest_task, self._extra_task, self._translate_task,
@@ -1152,25 +1156,41 @@ class Collector:
     # ================= добавки к матчу: BSD и погода =================
 
     async def _add(self, source: str, fid: str, part: str, ttl: float, fetch):
-        """Часть добавки с кэшем в памяти: не чаще раза в ttl; ошибка — прежние данные, если они были."""
-        key, now = (source, str(fid), part), time.time()
+        """Часть добавки с кэшем в памяти, не чаще раза в ttl. Прежние данные есть — отдаём их сразу, новые
+        качаются в фоне и попадут в следующий круг: BSD бывает отвечает 5 с, счёт этого ждать не должен.
+        Прежних нет — ждём; оборвал ENRICH_TIMEOUT — загрузка всё равно дойдёт до кэша."""
+        key = (source, str(fid), part)
         hit = self.adds.get(key)
-        if hit and now - hit[0] < ttl:
+        if hit and time.time() - hit[0] < ttl:
             return hit[1]
+        task = self.adding.get(key)
+        if not task:
+            task = self.adding[key] = asyncio.create_task(self._add_fetch(key, fetch))
+        return hit[1] if hit else await asyncio.shield(task)
+
+    async def _add_fetch(self, key: tuple, fetch):
         try:
             data = await fetch()
+            if len(self.adds) > 300:
+                for k in sorted(self.adds, key=lambda k: self.adds[k][0])[:100]:
+                    del self.adds[k]
+            self.adds[key] = (time.time(), data)
+            return data
         except SourceError:
-            if hit:
-                return hit[1]
+            if key in self.adds:               # следующая попытка — через ttl, а не на каждом круге
+                self.adds[key] = (time.time(), self.adds[key][1])
+                return self.adds[key][1]
             raise
-        self.adds[key] = (now, data)
-        return data
+        finally:
+            self.adding.pop(key, None)
 
     async def _enrich(self, fid: str, m: dict) -> None:
-        """Счёт и события ждать не заставляем: на все добавки вместе — не больше ENRICH_TIMEOUT."""
+        """Счёт и события ждать не заставляем: в лайве на все добавки вместе — не больше ENRICH_TIMEOUT."""
+        limit = config.ENRICH_TIMEOUT * (1 if m["status"]["live"] else 4)
+
         async def safe(name, coro):
             try:
-                return name, await asyncio.wait_for(coro, config.ENRICH_TIMEOUT)
+                return name, await asyncio.wait_for(coro, limit)
             except (SourceError, asyncio.TimeoutError) as e:
                 log.info("match %s: добавка %s: %s", fid, name, str(e)[:120] or type(e).__name__)
             except Exception:
@@ -1218,14 +1238,15 @@ class Collector:
             if not tid or not m.get("kickoff"):
                 return None
             raw = await self._add("bsd", fid, "find", 1800, lambda: self.bsd.events(tid, *bsd.day_range(m["kickoff"])))
-            e = bsd.find_event(raw, tid, m["home"]["name"], m["away"]["name"], str(m["home"]["id"]) == str(config.TEAM_ID))
+            e = bsd.find_event(raw, tid, m["home"]["name"], m["away"]["name"], str(m["home"]["id"]) == str(config.TEAM_ID),
+                               m["kickoff"])
             if not e:
                 return None
             eid = e["id"]
             store.map_set(self.conn, "match", "bsd", eid, fid, "date+teams")
         st = m["status"]
         # лимит — 7500 в сутки: в лайве около 5 запросов в минуту, вне матча — по одному кругу в полчаса
-        live, slow = (config.BSD_LIVE_INTERVAL, 300) if st["live"] else (900, 1800)
+        live, slow = (config.BSD_LIVE_INTERVAL, 300) if st["live"] else (120, 900)
         want = {"event": (slow, lambda: self.bsd.event(eid)), "lineups": (slow, lambda: self.bsd.part(eid, "lineups")),
                 "h2h": (86400, lambda: self.bsd.part(eid, "h2h"))}
         if st["live"] or st["finished"]:

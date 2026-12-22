@@ -145,6 +145,26 @@ def test_bsd_empty_and_predicted_give_nothing():
     assert m["available"] == [] and m["lineups"] is None
 
 
+def test_bsd_predicted_lineup_with_positions():
+    t = {"formation": "4-4-2", "players": [{"id": i, "name": f"P {i}", "jersey_number": i} for i in range(1, 12)]}
+    m = bsd.normalize_match({"lineups": {"lineup_status": "predicted", "lineups": {"home": t, "away": t}}})
+    st = m["lineups"]["home"]["starters"]
+    assert m["lineups"]["confirmed"] is False and (st[0]["x"], st[0]["y"]) == (0.5, 0.1) and st[1]["x"] < st[4]["x"]
+
+
+def test_bsd_real_quirks():
+    side = {"expected_goals": 1.43, "xg": {"actual": 1.88}, "crosses": {"value": 5, "total": 22, "pct": 23}}
+    st = {x["key"]: x for x in bsd._stats({"stats": {"home": side, "away": side}})["all"]}
+    assert st["xg"]["home"] == 1.43 and (st["crosses_accurate"]["home"], st["crosses_accurate"]["home_pct"]) == (5, 23)
+    ev = {"results": [{"id": 9, "home_team_id": 1, "home_team": "Real Racing Club", "away_team_id": 57,
+                       "away_team": "Real Madrid", "event_date": "2026-09-01T19:00:00+00:00"}]}
+    assert bsd.find_event(ev, 57, "Racing Santander", "Real Madrid", False, "2026-09-01T19:00:00Z")["id"] == 9
+    assert bsd.find_event(ev, 57, "Racing Santander", "Real Madrid", False, "2026-09-02T19:00:00Z") is None
+    assert bsd._return("2027-02-10") == "Early February 2027" and bsd._return(None) is None
+    assert blend._same_referee("Alejandro José Hernández Hernández", "Alejandro Hernandez")
+    assert not blend._same_referee("Javier Alberola Rojas", "Jesús Gil Manzano")
+
+
 def test_bsd_shots_flipped_when_counted_from_goal():
     st = {"shotmap": [{"home": True, "min": 5, "type": "miss", "pos": {"x": 10, "y": 40}}]}
     assert bsd.normalize_match({"stats": st})["shots"][0]["x"] == 90
@@ -206,6 +226,28 @@ def test_slow_addon_does_not_hold_match(tmp_db, monkeypatch):
     t = time.time()
     assert run(c.refresh_match("6106274"))["source"] == "espn" and time.time() - t < 5
     run(c.close())
+
+
+def test_addon_refreshes_in_background_and_survives_timeout(tmp_db):
+    async def go():
+        c, n = Collector(store.connect()), []
+
+        async def fetch():
+            n.append(1)
+            await asyncio.sleep(0.05)
+            return len(n)
+
+        with pytest.raises(asyncio.TimeoutError):
+            await asyncio.wait_for(c._add("bsd", "1", "stats", 60, fetch), 0.01)
+        await asyncio.sleep(0.1)
+        assert await c._add("bsd", "1", "stats", 60, fetch) == 1      # оборванная загрузка дошла до кэша
+        t = time.time()
+        assert await c._add("bsd", "1", "stats", 0, fetch) == 1 and time.time() - t < 0.04   # старое сразу
+        await asyncio.sleep(0.1)
+        assert await c._add("bsd", "1", "stats", 60, fetch) == 2
+        await c.close()
+
+    run(go())
 
 
 def test_new_cup_match_gets_stable_number(tmp_db):

@@ -115,7 +115,7 @@ function Privacy() {
         </li>
         <li>
           <b>Данные о матчах</b> (расписание, счёт, составы, статистика) наш сервер получает из открытых источников —
-          ESPN, FotMob, SofaScore, Open-Meteo (погода); новости — из «Чемпионата», «Спорт-Экспресса» и Sports.ru. Ваши данные этим сервисам
+          ESPN, BSD (sports.bzzoiro.com), FotMob, SofaScore, Open-Meteo (погода); новости — из «Чемпионата», «Спорт-Экспресса» и Sports.ru. Ваши данные этим сервисам
           не передаются.
         </li>
         <li>
@@ -300,7 +300,7 @@ function PrivacyEn() {
         </li>
         <li>
           <b>Match data</b> (fixtures, scores, lineups, statistics) is obtained by our server from public sources —
-          ESPN, FotMob, SofaScore, Open-Meteo (weather); news — from Championat, Sport-Express and Sports.ru. Your data is not passed to these
+          ESPN, BSD (sports.bzzoiro.com), FotMob, SofaScore, Open-Meteo (weather); news — from Championat, Sport-Express and Sports.ru. Your data is not passed to these
           services.
         </li>
         <li>
