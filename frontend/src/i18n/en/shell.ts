@@ -30,8 +30,8 @@ const en: Record<string, string> = {
   'Вход через Telegram': 'Log in with Telegram',
   'Прогнозы, рейтинг и лиги с друзьями — после входа через Telegram. Пароль не нужен.':
     'Predictions, leaderboards and leagues with friends — after signing in with Telegram. No password needed.',
-  'Неофициальный фан-проект, не связан с Real Madrid CF. Данные: ESPN, FotMob, SofaScore, Open-Meteo; новости: Чемпионат, Спорт-Экспресс, Sports.ru.':
-    'Unofficial fan project, not affiliated with Real Madrid CF. Data: ESPN, FotMob, SofaScore, Open-Meteo; news: Championat, Sport-Express, Sports.ru.',
+  'Неофициальный фан-проект, не связан с Real Madrid CF. Данные: ESPN, BSD, FotMob, SofaScore, Open-Meteo; новости: Чемпионат, Спорт-Экспресс, Sports.ru.':
+    'Unofficial fan project, not affiliated with Real Madrid CF. Data: ESPN, BSD, FotMob, SofaScore, Open-Meteo; news: Championat, Sport-Express, Sports.ru.',
   'Политика конфиденциальности': 'Privacy policy',
   'Условия': 'Terms',
 

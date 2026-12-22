@@ -64,6 +64,16 @@ def merge_stats(dst: dict | None, src: dict | None) -> tuple[dict | None, bool]:
     return (out if out["all"] else dst), added
 
 
+def _same_referee(a: str | None, b: str | None) -> bool:
+    """«Alejandro José Hernández Hernández» и «Alejandro Hernandez» — один человек: совпали имя и фамилия."""
+    x, y = name_key(a).split(), name_key(b).split()
+    if not x or not y:
+        return False
+    if len(x) == 1 or len(y) == 1:      # name_key склеивает слова — сравниваем по исходным
+        x, y = [name_key(w) for w in str(a).split()], [name_key(w) for w in str(b).split()]
+    return x[0] == y[0] and bool(set(x[1:]) & set(y[1:]))
+
+
 def fill(m: dict, other: dict | None, source: str) -> list[str]:
     """Добрать в m блоки, которых в нём нет, из other. Возвращает список взятых блоков."""
     if not other:
@@ -83,6 +93,8 @@ def fill(m: dict, other: dict | None, source: str) -> list[str]:
             for k in ("coach", "unavailable", "rating"):
                 if not mine.get(k) and src.get(k):
                     mine[k] = src[k]
+        if mine and mine.get("unavailable"):      # список травм обновляют и после матча: кто был в заявке — не «не играл»
+            mine["unavailable"] = [u for u in mine["unavailable"] if not find_player(_players(mine), u)]
     m["stats"], added = merge_stats(m.get("stats"), other.get("stats"))
     if added:
         got.append("stats")
@@ -98,12 +110,15 @@ def fill(m: dict, other: dict | None, source: str) -> list[str]:
         m["referee"] = other["referee"]
         m["referee_country"] = m.get("referee_country") or other.get("referee_country")
         got.append("referee")
-    if "referee_stats" not in have and "referee_stats" in theirs and m.get("referee") == other.get("referee"):
+    if "referee_stats" not in have and "referee_stats" in theirs and _same_referee(m.get("referee"), other.get("referee")):
         m["referee_info"] = other["referee_info"]
         got.append("referee_stats")
     if "venue_details" not in have and "venue_details" in theirs:
         m["venue"] = {**(m.get("venue") or {}), **other["venue"]}
         got.append("venue_details")
+    rnd = (other.get("tournament") or {}).get("round")
+    if rnd and m.get("tournament") and not m["tournament"].get("round"):
+        m["tournament"]["round"] = rnd
     if m.get("attendance") is None and other.get("attendance"):
         m["attendance"] = other["attendance"]
     if got:

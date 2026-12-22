@@ -166,8 +166,8 @@ export interface RefScaleView {
   level: RefLevel | null;
   /** «Выше среднего» */
   label: string | null;
-  /** позиция значения и среднего на шкале, 0..100 */
-  fill: number;
+  /** позиция значения и среднего на шкале, 0..100; сравнить не с чем — null, шкалы нет */
+  fill: number | null;
   avgFill: number | null;
 }
 
@@ -177,7 +177,7 @@ function scaleView(s: ApiRefScale | null | undefined): RefScaleView | null {
   if (!s || s.per_match == null) return null;
   // FotMob даёт позиции сам; нет — считаем: среднее посередине шкалы, значение — относительно него
   const avgFill = s.avg_fill != null ? clamp(s.avg_fill) : s.avg ? 50 : null;
-  const fill = s.fill != null ? clamp(s.fill) : s.avg ? clamp((s.per_match / s.avg) * 50) : 50;
+  const fill = s.fill != null ? clamp(s.fill) : s.avg ? clamp((s.per_match / s.avg) * 50) : null;
   return {
     value: decimalRu(s.per_match),
     avg: s.avg != null ? decimalRu(s.avg) : null,
@@ -225,7 +225,9 @@ export function refereeView(m: ApiMatch): RefereeView | null {
     const league = ri.league?.id != null ? TOURNAMENT_RU[ri.league.id] : undefined;
     matches = league
       ? t('{n} {word} в {league}', { n: ri.matches, word, league: t(league) })
-      : t('{n} {word} в лиге', { n: ri.matches, word });
+      : ri.league
+        ? t('{n} {word} в лиге', { n: ri.matches, word })
+        : `${ri.matches} ${word}`;
   }
   const tiles: RefereeView['tiles'] = [];
   if (ri.yellow?.total != null) tiles.push({ label: t('Жёлтых всего'), value: thousandsRu(ri.yellow.total) });
