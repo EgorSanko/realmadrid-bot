@@ -1440,7 +1440,12 @@ class Collector:
         cands = [(str(f["id"]), ts(f["kickoff"]), f["status"]) for f in self._fixtures()
                  if isinstance(f.get("id"), int) and f.get("kickoff")]
         cands += [(str(d), None, None) for d in config.DEBUG_LIVE_MATCHES]
+        debug = {str(d) for d in config.DEBUG_LIVE_MATCHES}
         for fid, ko, fst in cands:
+            # время известно и далеко от «сейчас» — снимок не читаем: window() зовут каждую секунду,
+            # а разбор JSON всех матчей сезона — основная нагрузка сборщика в покое
+            if ko is not None and fid not in debug and not (ko - config.WINDOW_BEFORE <= now <= ko + config.WINDOW_HARD_CAP):
+                continue
             snap = store.get(self.conn, f"match:{fid}")
             st = (snap["data"]["status"] if snap else fst) or {}
             fin_seen = snap["data"].get("finished_seen_at") if snap else None
@@ -1452,9 +1457,8 @@ class Collector:
                 if not st.get("finished") or not fin_seen or now - fin_seen <= config.WINDOW_AFTER_FINISH:
                     out.append(fid)
                 continue
-            if not (ko - config.WINDOW_BEFORE <= now <= ko + config.WINDOW_HARD_CAP):
-                if fid not in [str(d) for d in config.DEBUG_LIVE_MATCHES]:
-                    continue
+            if fid not in debug and not (ko - config.WINDOW_BEFORE <= now <= ko + config.WINDOW_HARD_CAP):
+                continue
             if st.get("finished"):
                 if fin_seen and now - fin_seen <= config.WINDOW_AFTER_FINISH:
                     out.append(fid)

@@ -168,3 +168,13 @@ def test_demand_taken_by_another_task_is_not_fetched_twice(c):
     store.ask_article(conn, "abc")
     assert store.drop_article_demand(conn, "abc") is True
     assert store.drop_article_demand(conn, "abc") is False
+
+
+def test_window_reads_only_snapshots_near_now(c, monkeypatch):
+    """window() зовут каждую секунду: снимки матчей далеко от «сейчас» не читаем и не разбираем."""
+    col, _, fx, _ = c
+    f = next(f for f in fx if not f["status"]["finished"] and f["status"]["state"] == "scheduled")
+    read, get = [], store.get
+    monkeypatch.setattr(store, "get", lambda conn, key: read.append(key) or get(conn, key))
+    assert col.window(collector_mod.ts(f["kickoff"])) == [str(f["id"])]
+    assert [k for k in read if k.startswith("match:")] == [f"match:{f['id']}"]
